@@ -300,6 +300,47 @@ test("maps malformed and truncated provider responses to safe 502 errors", async
   });
 });
 
+test("retries schema validation failures once and hides raw provider details", async ({
+  request,
+}) => {
+  const ip = nextIp();
+  const recovered = await analyze(
+    request,
+    {
+      request:
+        "MOCK_SCHEMA_FAIL_ONCE: Build a simple website for a small team.",
+    },
+    { ip },
+  );
+  expect(recovered.status()).toBe(200);
+  expect((await recovered.json()).request.text).toContain(
+    "MOCK_SCHEMA_FAIL_ONCE",
+  );
+  const debug = await request.get("http://127.0.0.1:3199/debug/last");
+  expect((await debug.json()).response_format.type).toBe("json_object");
+
+  const failed = await analyze(
+    request,
+    {
+      request:
+        "MOCK_SCHEMA_FAIL_ALWAYS: Build a simple website for a small team.",
+    },
+    { ip },
+  );
+  expect(failed.status()).toBe(502);
+  const failedBody = await failed.json();
+  expect(failedBody).toEqual({
+    error: "The AI service could not process this request. Please try again.",
+  });
+  expect(JSON.stringify(failedBody)).not.toContain("RAW_");
+});
+
+test("recovers a truncated analysis with a larger response budget", async ({ request }) => {
+  const response = await analyze(request, { request: "MOCK_SHORT_BUDGET: Build a studio website." });
+  expect(response.status()).toBe(200);
+  expect((await response.json()).requirements).toHaveLength(1);
+});
+
 test("maps provider rate limits and server errors without leaking details", async ({
   request,
 }) => {

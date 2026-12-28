@@ -506,6 +506,31 @@ const server = http.createServer((req, res) => {
     );
     const clientText = match ? match[1] : userMessage;
 
+    if (clientText.includes("MOCK_SCHEMA_FAIL_ALWAYS")) {
+      sendJson(res, 400, {
+        error: {
+          message: "RAW_SCHEMA_VALIDATION_DETAIL",
+          type: "invalid_request_error",
+          code: "json_validate_failed",
+          failed_generation: "RAW_FAILED_GENERATION",
+        },
+      });
+      return;
+    }
+    if (
+      clientText.includes("MOCK_SCHEMA_FAIL_ONCE") &&
+      body.response_format?.type === "json_schema"
+    ) {
+      sendJson(res, 400, {
+        error: {
+          message: "RAW_SCHEMA_VALIDATION_DETAIL",
+          type: "invalid_request_error",
+          code: "json_validate_failed",
+          failed_generation: "RAW_FAILED_GENERATION",
+        },
+      });
+      return;
+    }
     if (clientText.includes("MOCK_TIMEOUT")) {
       setTimeout(() => sendJson(res, 200, completion(JSON.stringify(providerFor(clientText)))), 3500);
       return;
@@ -532,7 +557,7 @@ const server = http.createServer((req, res) => {
       sendJson(res, 200, completion("{not valid json"));
       return;
     }
-    if (clientText.includes("MOCK_TRUNCATED")) {
+    if (clientText.includes("MOCK_TRUNCATED") || (clientText.includes("MOCK_SHORT_BUDGET") && body.max_completion_tokens <= 4096)) {
       sendJson(
         res,
         200,

@@ -59,6 +59,22 @@ function commitmentContext(request: string, evidence: SourceEvidence) {
   return { clause, uncertain, excluded };
 }
 
+function providerErrorCode(error: unknown) {
+  if (!(error instanceof APIError) || !error.error || typeof error.error !== "object")
+    return undefined;
+  const body = error.error as { code?: unknown; error?: { code?: unknown } };
+  const code = body.error?.code ?? body.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+function isSchemaValidationFailure(error: unknown) {
+  return (
+    error instanceof APIError &&
+    error.status === 400 &&
+    providerErrorCode(error) === "json_validate_failed"
+  );
+}
+
 function mapProviderError(error: unknown): AnalysisError {
   if (error instanceof AnalysisError) return error;
   if (
@@ -125,6 +141,8 @@ async function requestProviderAnalysis(
     );
   const groq = createGroqClient(config);
   const userPrompt = buildUserPrompt(clientRequest);
+  let retryWithJsonObject = false;
+  let tokenBudget = MAX_OUTPUT_TOKENS;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     let completion;
@@ -138,10 +156,10 @@ async function requestProviderAnalysis(
             content:
               attempt === 0
                 ? userPrompt
-                : `${userPrompt}\n\nReturn only a valid JSON object that matches the schema exactly.`,
+                : `${userPrompt}\n\nReturn concise JSON matching the schema exactly.${retryWithJsonObject ? "\nSchema: " + JSON.stringify(providerAnalysisJsonSchema) : ""}`,
           },
         ],
-        response_format: {
+        response_format: retryWithJsonObject ? { type: "json_object" } : {
           type: "json_schema",
           json_schema: {
             name: "briefready_analysis",
@@ -150,19 +168,31 @@ async function requestProviderAnalysis(
           },
         },
         temperature: 0,
-        max_completion_tokens: MAX_OUTPUT_TOKENS,
+        max_completion_tokens: tokenBudget,
         reasoning_effort: "low",
       });
     } catch (error) {
+      if (isSchemaValidationFailure(error)) {
+        if (attempt === 0) {
+          retryWithJsonObject = true;
+          continue;
+        }
+        throw new AnalysisError(502, "The AI service could not process this request. Please try again.");
+      }
       throw mapProviderError(error);
     }
 
     const choice = completion.choices[0];
-    if (choice?.finish_reason === "length")
+    if (choice?.finish_reason === "length") {
+      if (attempt === 0) {
+        tokenBudget = MAX_OUTPUT_TOKENS * 2;
+        continue;
+      }
       throw new AnalysisError(
         502,
         "The AI response was incomplete. Please try again.",
       );
+    }
     const content = choice?.message?.content;
     if (typeof content !== "string" || !content.trim()) {
       if (attempt === 0) continue;
