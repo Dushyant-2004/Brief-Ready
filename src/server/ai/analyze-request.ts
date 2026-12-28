@@ -42,6 +42,23 @@ function evidenceFor(input: string, rawQuote: string): SourceEvidence | undefine
   return { quote, start, end: start + quote.length };
 }
 
+// Check the containing clause because a short quote can omit a condition or negation.
+function commitmentContext(request: string, evidence: SourceEvidence) {
+  const before = request.slice(0, evidence.start).split(/[.!?;\n]/).at(-1) ?? "";
+  const after = /[.!?;]\s*$/.test(evidence.quote)
+    ? ""
+    : request.slice(evidence.end).match(/^[^.!?;\n]*[.!?]?/)?.[0] ?? "";
+  const clause = (before + evidence.quote + after).trim();
+  const lead = before + evidence.quote;
+  const tentative = /\b(?:maybe|perhaps|might|could|possibly|optional|considering|tentative|nice to have|would like to explore|thinking about|if|unless|depending|subject to|provided that|not sure|undecided|not decided|still open|to be determined)\b/i;
+  const uncertain = tentative.test(lead) || /\?|\b(?:if|unless|depending|subject to|provided that|is optional|is tentative|is undecided|is still open)\b/i.test(clause)
+    || /^(?:can|could|would|is it possible|is there a way)\b/i.test(clause);
+  const prefix = before.split(/\b(?:and|but)\b/i).at(-1) ?? "";
+  const excluded = /\b(?:without|exclude|omit|no(?! later| earlier| more than| less than)|(?:do not|don['’]t|must not|won['’]t) (?:include|add|build|implement|support|need|want))\b/i.test(prefix + evidence.quote)
+    || /^\s*(?:is|are)\s+(?:excluded|out of scope|not required)\b/i.test(after);
+  return { clause, uncertain, excluded };
+}
+
 function mapProviderError(error: unknown): AnalysisError {
   if (error instanceof AnalysisError) return error;
   if (
@@ -233,14 +250,29 @@ export function buildAnalysisResult(
 
   const deliverableCategories = new Set(["deliverable", "feature", "integration"]);
 
+  const exclusions: NonNullable<AnalysisResult["exclusions"]> = [];
+  const exclusionKeys = new Set<string>();
+
   for (const item of provider.confirmedRequirements) {
     const evidence = evidenceFor(clientRequest, item.sourceQuote);
     if (!evidence) continue;
+    const { clause, uncertain, excluded } = commitmentContext(clientRequest, evidence);
+    if (!uncertain && excluded) {
+      if (!provider.exclusions.some(x => x.sourceQuote && clause.includes(x.sourceQuote))) {
+        const description = clause.trim();
+        if (!exclusionKeys.has(dedupeKey(description))) {
+          exclusionKeys.add(dedupeKey(description));
+          exclusions.push({ id: 'x' + (exclusions.length + 1), description, evidence });
+        }
+      }
+      continue;
+    }
     addRequirement({
       providerId: item.id,
       description: item.description,
-      classification: "confirmed",
-      evidence,
+      classification: uncertain ? "unclear" : "confirmed",
+      ...(uncertain ? { reason: "The source raises a possibility or condition that needs client confirmation." } : {}),
+      evidence: uncertain ? evidenceFor(clientRequest, clause.trim()) ?? evidence : evidence,
       category: item.category,
       deliverable: deliverableCategories.has(item.category),
     });
@@ -296,8 +328,6 @@ export function buildAnalysisResult(
     });
   }
 
-  const exclusions: NonNullable<AnalysisResult["exclusions"]> = [];
-  const exclusionKeys = new Set<string>();
   for (const item of provider.exclusions) {
     const description = cleanText(item.description);
     const evidence = evidenceFor(clientRequest, item.sourceQuote);

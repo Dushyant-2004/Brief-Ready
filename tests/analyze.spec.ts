@@ -409,3 +409,15 @@ test("returns a safe 503 when Groq credentials are missing", async () => {
     child.kill();
   }
 });
+
+test("validates commitments against the whole source clause", async ({request}) => {
+  const response = await analyze(request, { request: "MOCK_CLASSIFY: Build a portal. Can it go live by Friday? Maybe add chat. Include reporting if the budget allows. No payments. We must launch by Monday." });
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(body.requirements.map((r: {description:string;classification:string}) => [r.description, r.classification])).toEqual([
+    ["Build a portal.", "confirmed"], ["Launch by Friday.", "unclear"], ["Add chat.", "unclear"],
+    ["Support reporting.", "unclear"], ["Launch by Monday.", "confirmed"], ["Budget", "missing"],
+  ]);
+  expect(body.exclusions[0].description).toBe("No payments.");
+  expect(body.requirements[1].evidence.quote).toBe("Can it go live by Friday?");
+});

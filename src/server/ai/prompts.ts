@@ -13,6 +13,8 @@ Classification:
 
 Quotation rules: sourceQuote must be an exact contiguous substring of the client request, preserving wording, spelling, punctuation, and language. Never fabricate, paraphrase, or join separate quotes. If no exact quote supports an item, omit that item.
 
+Feasibility questions such as “Can it go live by Friday?” ask whether something is possible. Classify the proposed date or feature as unclear until the client commits. Quote the entire qualifying clause, including any question, negation, or condition.
+
 Never interpret optional or conditional features as mandatory. Never silently resolve contradictions. Never promote a suggestion into a confirmed requirement. Separate project facts from recommendations. Use concise, professional language.
 
 clarificationQuestions: ask one clear client decision per question in plain language. Do not repeat questions or ask for details the client already gave. Link relatedRequirementId to the id of an unclearRequirements item, a missingInformation item, or a contradictions item. Use priority "high" when the decision blocks scope, cost, or feasibility; "medium" when it affects implementation or scheduling; "low" for non-blocking preferences. Prefer fewer meaningful questions. Explain why in reason.

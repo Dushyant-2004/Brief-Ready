@@ -235,6 +235,17 @@ function providerFor(text) {
     if (text.includes("architecture studio")) return fixtures.studio;
   }
 
+  if (text.includes("MOCK_CLASSIFY")) {
+    return { ...emptyProvider, confirmedRequirements: [
+      ["Build a portal.", "Build a portal"],
+      ["Launch by Friday.", "by Friday"],
+      ["Add chat.", "chat"],
+      ["Support reporting.", "reporting"],
+      ["Add payments.", "payments"],
+      ["Launch by Monday.", "by Monday"],
+    ].map(([description, sourceQuote], i) => ({ id: "c" + i, category: "feature", description, sourceQuote })),
+      missingInformation: [{ id: "m1", category: "budget", description: "Budget", impact: "Needed for planning." }] };
+  }
   if (text.includes("MOCK_CLEAR")) {
     return {
       ...emptyProvider,

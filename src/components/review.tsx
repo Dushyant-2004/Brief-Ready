@@ -1,44 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ClipboardCopy, FileText, Pencil, Quote } from "lucide-react";
+import { Check, ChevronDown, Download, Pencil, Quote, X } from "lucide-react";
 import { Button } from "./ui/button";
-import type { AnalysisResult, ExtractedRequirement } from "@/lib/models";
-import { output } from "@/lib/analysis";
-
-interface Props {
-  initial: AnalysisResult;
-  notify: (message: string) => void;
-}
-function Copy({
-  label,
-  value,
-  notify,
-}: {
-  label: string;
-  value: string;
-  notify: Props["notify"];
-}) {
-  return (
-    <Button
-      variant="outline"
-      disabled={!value}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          notify(label + " copied.");
-        } catch {
-          notify(
-            "Clipboard access failed. Select the output and copy it manually.",
-          );
-        }
-      }}
-    >
-      <ClipboardCopy size={15} />
-      Copy {label.toLowerCase()}
-    </Button>
-  );
-}
+import { Questionnaire, questionsFor } from "./questionnaire";
+import { briefDocument, downloadBrief } from "@/lib/brief-document";
+import type {
+  AnalysisResult,
+  ClarificationQuestion,
+  ExtractedRequirement,
+} from "@/lib/models";
 
 function Wording({
   item,
@@ -99,337 +70,495 @@ function Wording({
   );
 }
 
-export function Review({ initial, notify }: Props) {
-  const [result, setResult] = useState(initial);
-  const [selected, setSelected] = useState(initial.requirements[0]?.id ?? "");
-  const [tab, setTab] = useState("Requirements");
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+const groups = [
+  [
+    "confirmed",
+    "Confirmed Requirements",
+    "Details explicitly requested by your client.",
+  ],
+  [
+    "unclear",
+    "Needs Clarification",
+    "Details mentioned by your client that still need confirmation.",
+  ],
+  [
+    "missing",
+    "Missing Decisions",
+    "Important information your client has not provided yet.",
+  ],
+] as const;
+
+function Source({
+  result,
+  selected,
+  select,
+}: {
+  result: AnalysisResult;
+  selected: string;
+  select: (id: string) => void;
+}) {
+  const items = result.requirements.filter((r) => r.evidence);
+  const boundaries = [
+    ...new Set([
+      0,
+      result.request.text.length,
+      ...items.flatMap((r) => [r.evidence!.start, r.evidence!.end]),
+    ]),
+  ].sort((a, b) => a - b);
+  return (
+    <aside className="source">
+      <div className="sheet-head">
+        <span>
+          <Quote size={18} />
+          Original client request
+        </span>
+      </div>
+      <blockquote>
+        {boundaries.slice(1).map((end, i) => {
+          const start = boundaries[i],
+            text = result.request.text.slice(start, end);
+          const matches = items.filter(
+            (r) => r.evidence!.start <= start && r.evidence!.end >= end,
+          );
+          const item = matches.find((r) => r.id === selected) ?? matches[0];
+          return item ? (
+            <button
+              key={start}
+              className={"source-phrase " + item.classification}
+              aria-pressed={selected === item.id}
+              onClick={() => select(item.id)}
+            >
+              {text}
+            </button>
+          ) : (
+            text
+          );
+        })}
+      </blockquote>
+      <div className="source-note">
+        Select a highlighted phrase to review its requirement.
+      </div>
+    </aside>
+  );
+}
+
+interface Props {
+  initial: AnalysisResult;
+  step: number;
+  navigate: (step: number) => void;
+  reset: () => void;
+  notify: (message: string) => void;
+}
+
+export function Review({ initial, step, navigate, reset, notify }: Props) {
+  const [result, setResult] = useState<AnalysisResult>(() => ({
+    ...initial,
+    questions: questionsFor(initial),
+  }));
+  const [selected, setSelected] = useState("");
+  const [sourceRequirements, setSourceRequirements] = useState(
+    initial.requirements,
+  );
+  const [current, setCurrent] = useState("");
   const [done, setDone] = useState<string[]>([]);
-  const item = result.requirements.find((r) => r.id === selected);
-  const evidence = item?.evidence;
-  const { brief, checklist } = output(result, done);
-  const briefText = brief.items.length
-    ? [brief.title, ...brief.items.map((row) => "• " + row.description)].join(
-        "\n",
-      )
-    : "";
-  const listText = checklist
-    .map((row) => (row.done ? "[x] " : "[ ] ") + row.description)
-    .join("\n");
+  const [editing, setEditing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const questions = questionsFor(result);
+  const [excludedAnswers, setExcludedAnswers] = useState<string[]>([]);
+  const excluded = new Set(
+    result.questions
+      .filter((q) => excludedAnswers.includes(q.id))
+      .map((q) => q.requirementId),
+  );
+  const doc = briefDocument(result, done, excluded);
+  const active = result.requirements.filter((r) => !r.rejected);
   function update(id: string, patch: Partial<ExtractedRequirement>) {
+    const description = patch.description;
+    if (
+      description &&
+      !result.answers.some((a) =>
+        result.questions.some(
+          (q) => q.id === a.questionId && q.requirementId === id,
+        ),
+      )
+    ) {
+      setSourceRequirements((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, description } : r)),
+      );
+    }
     setResult((prev) => ({
       ...prev,
       requirements: prev.requirements.map((r) =>
         r.id === id ? { ...r, ...patch } : r,
       ),
     }));
-    setDone((prev) => prev.filter((value) => value !== id));
+    setDone((prev) => prev.filter((v) => v !== id));
   }
-  function edit(id: string, description: string) {
-    update(id, { description });
-    notify("Reviewed wording saved.");
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("Copied to clipboard.");
+    } catch {
+      notify("Clipboard access failed. Select the text to copy manually.");
+    }
+  }
+  function record(q: ClarificationQuestion, text: string, exclude: boolean) {
+    if (
+      /^(?:decision pending|pending|undecided|tbd|not decided|not sure|unknown)[.!]?$/i.test(
+        text,
+      )
+    )
+      text = "";
+    setExcludedAnswers((prev) => [
+      ...prev.filter((id) => id !== q.id),
+      ...(exclude ? [q.id] : []),
+    ]);
+    setResult((prev) => {
+      const answers = prev.answers.filter((a) => a.questionId !== q.id);
+      if (text) answers.push({ questionId: q.id, text });
+      const related = prev.questions.filter(
+        (entry) => entry.requirementId === q.requirementId,
+      );
+      const complete = related.every((entry) =>
+        answers.some((a) => a.questionId === entry.id),
+      );
+      const original = sourceRequirements.find(
+        (r) => r.id === q.requirementId,
+      )!;
+      const description = related
+        .map((entry) => {
+          const response = answers.find((a) => a.questionId === entry.id)?.text;
+          return response?.startsWith(entry.prompt) ||
+            response?.startsWith("Excluded from scope · ") ||
+            response === original.description
+            ? response
+            : entry.prompt + " — " + response;
+        })
+        .join(" ");
+      return {
+        ...prev,
+        answers,
+        requirements: prev.requirements.map((r) =>
+          r.id !== q.requirementId
+            ? r
+            : {
+                ...r,
+                classification: complete
+                  ? "confirmed"
+                  : original.classification,
+                description: complete ? description : original.description,
+                deliverable: false,
+              },
+        ),
+      };
+    });
+    setDone((prev) => prev.filter((id) => id !== q.requirementId));
+    notify(text ? "Client response recorded." : "Decision left open.");
+  }
+  function selectSource(id: string) {
+    setSelected(id);
+    requestAnimationFrame(() => document.getElementById("req-" + id)?.focus());
   }
   return (
-    <div className="review-grid">
-      <aside className="source">
-        <div className="sheet-head">
-          <span>
-            <Quote size={16} />
-            Original request
-          </span>
-          <small>SOURCE</small>
-        </div>
-        <blockquote>
-          {evidence ? (
-            <>
-              {result.request.text.slice(0, evidence.start)}
-              <mark>{evidence.quote}</mark>
-              {result.request.text.slice(evidence.end)}
-            </>
-          ) : (
-            result.request.text
-          )}
-        </blockquote>
-        <div className="source-note">
-          {evidence
-            ? "Highlighted source for the selected requirement."
-            : "This detail has no direct source quote."}
-        </div>
-      </aside>
-      <section className="review-panel" aria-label="Review analysis">
-        <nav aria-label="Review sections" className="tabs">
-          {["Requirements", "Questions", "Brief & checklist"].map((name) => (
-            <button
-              key={name}
-              aria-pressed={tab === name}
-              onClick={() => setTab(name)}
-            >
-              {name}
-            </button>
+    <>
+      <div hidden={step !== 1} className="stage">
+        {initial.summary && (
+          <p className="analysis-summary">{initial.summary}</p>
+        )}
+        <div className="scope-counts">
+          {groups.map(([key, name]) => (
+            <div key={key}>
+              <i className={"dot " + key} />
+              <strong>
+                {active.filter((r) => r.classification === key).length}
+              </strong>
+              <span>{name}</span>
+            </div>
           ))}
-        </nav>
-        <div hidden={tab !== "Requirements"}>
-          {(["confirmed", "unclear", "missing"] as const).map((category) => (
-            <section className="group" key={category}>
-              <h3>
-                <i className={"dot " + category} />
-                {category === "missing"
-                  ? "Missing information"
-                  : category + " requirements"}
-              </h3>
-              {result.requirements.filter((r) => r.classification === category)
-                .length === 0 && <p>No items in this section.</p>}
-              {result.requirements
-                .filter((r) => r.classification === category)
-                .map((r) => (
-                  <article
-                    key={r.id}
-                    className={"req " + (r.id === selected ? "selected" : "")}
-                  >
-                    <button
-                      className="req-title"
-                      aria-pressed={selected === r.id}
-                      onClick={() => setSelected(r.id)}
+        </div>
+        <div className="review-grid">
+          <Source result={result} selected={selected} select={selectSource} />
+          <section className="review-panel" aria-label="Requirements">
+            {groups.map(([key, name, description]) => (
+              <section className="group" key={key}>
+                <h2>{name}</h2>
+                <p>{description}</p>
+                {!result.requirements.some((r) => r.classification === key) && (
+                  <p className="empty">No items in this section.</p>
+                )}
+                {result.requirements
+                  .filter((r) => r.classification === key)
+                  .map((r) => (
+                    <article
+                      className={"req " + (selected === r.id ? "selected" : "")}
+                      key={r.id}
                     >
-                      {r.description}
-                    </button>
-                    {r.id === selected && r.evidence && (
-                      <div className="mobile-quote">
-                        Source · “{r.evidence.quote}”
-                      </div>
-                    )}
-                    {r.rejected && <small>Rejected</small>}
-                    {r.reason && <small>{r.reason}</small>}
-                    {r.impact && <small>{r.impact}</small>}
-                    <div className="actions compact">
-                      <Wording
-                        item={r}
-                        label="Edit"
-                        save={(text) => edit(r.id, text)}
-                      />
-                      {r.rejected ? (
-                        <button
-                          onClick={() => update(r.id, { rejected: false })}
-                        >
-                          Restore
-                        </button>
-                      ) : (
-                        <>
-                          {category === "unclear" && (
-                            <button
-                              onClick={() =>
-                                update(r.id, { classification: "confirmed" })
-                              }
-                            >
-                              Confirm
-                            </button>
-                          )}
-                          {category === "missing" && (
-                            <button
-                              onClick={() => {
-                                setSelected(r.id);
-                                setTab("Questions");
-                                document
-                                  .getElementById("answer-" + r.id)
-                                  ?.focus();
-                                requestAnimationFrame(() =>
-                                  document
-                                    .getElementById("answer-" + r.id)
-                                    ?.focus(),
+                      <button
+                        className="req-title"
+                        id={"req-" + r.id}
+                        aria-expanded={selected === r.id}
+                        onClick={() => {
+                          setSelected(selected === r.id ? "" : r.id);
+                          if (selected !== r.id)
+                            requestAnimationFrame(() => {
+                              const source =
+                                document.querySelector<HTMLElement>(
+                                  ".source blockquote",
                                 );
-                              }}
+                              const phrase = source?.querySelector<HTMLElement>(
+                                '[aria-pressed="true"]',
+                              );
+                              if (source && phrase)
+                                source.scrollTop +=
+                                  phrase.getBoundingClientRect().top -
+                                  source.getBoundingClientRect().top -
+                                  32;
+                            });
+                        }}
+                      >
+                        {r.description}
+                        {r.rejected && " · Rejected"}
+                        <ChevronDown size={17} />
+                      </button>
+                      <div hidden={selected !== r.id} className="req-details">
+                        <p>
+                          {r.reason ||
+                            r.impact ||
+                            (r.evidence
+                              ? "Supported by the highlighted client quotation."
+                              : "No direct quotation is available.")}
+                        </p>
+                        {r.evidence && (
+                          <blockquote>“{r.evidence.quote}”</blockquote>
+                        )}
+                        <div className="actions">
+                          <Wording
+                            item={r}
+                            label="Edit"
+                            save={(description) =>
+                              update(r.id, { description })
+                            }
+                          />
+                          {r.rejected ? (
+                            <Button
+                              variant="outline"
+                              onClick={() => update(r.id, { rejected: false })}
                             >
-                              Answer
-                            </button>
+                              Restore
+                            </Button>
+                          ) : (
+                            <>
+                              {key === "unclear" && (
+                                <Button
+                                  variant="outline"
+                                  onClick={() =>
+                                    update(r.id, {
+                                      classification: "confirmed",
+                                    })
+                                  }
+                                >
+                                  <Check size={16} />
+                                  Confirm
+                                </Button>
+                              )}
+                              {key === "missing" && (
+                                <Button
+                                  variant="outline"
+                                  onClick={() => {
+                                    setCurrent(
+                                      questions.find(
+                                        (q) => q.requirementId === r.id,
+                                      )?.id ?? "",
+                                    );
+                                    navigate(2);
+                                  }}
+                                >
+                                  Answer question
+                                </Button>
+                              )}
+                              <Button
+                                variant="quiet"
+                                onClick={() => update(r.id, { rejected: true })}
+                              >
+                                <X size={16} />
+                                Reject
+                              </Button>
+                            </>
                           )}
-                          <button
-                            onClick={() => update(r.id, { rejected: true })}
-                          >
-                            Reject
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </article>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+              </section>
+            ))}
+            {!!result.exclusions?.length && (
+              <section className="group">
+                <h2>Explicit exclusions</h2>
+                {result.exclusions.map((x) => (
+                  <p key={x.id}>
+                    {x.description} · “{x.evidence?.quote}”
+                  </p>
                 ))}
+              </section>
+            )}
+          </section>
+        </div>
+        <div className="stage-footer">
+          <Button onClick={() => navigate(2)}>
+            Continue to Client Questions →
+          </Button>
+        </div>
+      </div>
+      <div hidden={step !== 2} className="stage">
+        <Questionnaire
+          result={result}
+          excluded={excluded}
+          original={sourceRequirements}
+          questions={questions}
+          current={current}
+          select={setCurrent}
+          record={record}
+          proceed={() => navigate(3)}
+          copy={copy}
+          deliverable={(r, checked) => update(r.id, { deliverable: checked })}
+        />
+      </div>
+      <div hidden={step !== 3} className="stage final-stage">
+        <div className="toolbar">
+          <div className="actions">
+            <Button
+              variant="outline"
+              aria-pressed={editing}
+              onClick={() => setEditing(!editing)}
+            >
+              <Pencil size={15} />
+              {editing ? "Finish Editing" : "Edit Brief"}
+            </Button>
+            <Button variant="quiet" onClick={() => copy(doc.text)}>
+              Copy Brief
+            </Button>
+            <Button
+              variant="quiet"
+              disabled={!doc.listText}
+              onClick={() => copy(doc.listText)}
+            >
+              Copy Checklist
+            </Button>
+          </div>
+          <Button
+            disabled={exporting}
+            onClick={async () => {
+              setExporting(true);
+              try {
+                await downloadBrief(doc);
+              } catch {
+                notify("PDF export failed. Please try again.");
+              } finally {
+                setExporting(false);
+              }
+            }}
+          >
+            <Download size={16} />
+            {exporting ? "Preparing PDF…" : "Download PDF"}
+          </Button>
+        </div>
+        <article className="brief-paper">
+          <div className="eyebrow">
+            <b />
+            Project brief
+          </div>
+          {editing ? (
+            <label>
+              Project title
+              <input
+                maxLength={120}
+                value={result.request.title}
+                onChange={(e) =>
+                  setResult({
+                    ...result,
+                    request: { ...result.request, title: e.target.value },
+                  })
+                }
+                onBlur={() => {
+                  if (!result.request.title.trim())
+                    setResult({
+                      ...result,
+                      request: {
+                        ...result.request,
+                        title: initial.request.title,
+                      },
+                    });
+                }}
+              />
+            </label>
+          ) : (
+            <h2>{doc.title}</h2>
+          )}
+          {!active.some((r) => r.classification === "confirmed") && (
+            <p>No requirements confirmed yet.</p>
+          )}
+          {doc.groups.map(([heading, rows]) => (
+            <section
+              key={heading}
+              className={
+                heading === "Unresolved decisions" ? "open-decisions" : ""
+              }
+            >
+              <h3>{heading}</h3>
+              <ul>
+                {rows.map((row) => (
+                  <li key={row.id}>
+                    {row.description}
+                    {editing &&
+                      result.requirements.some((r) => r.id === row.id) && (
+                        <Wording
+                          item={result.requirements.find(
+                            (r) => r.id === row.id,
+                          )!}
+                          label="Edit wording"
+                          save={(description) =>
+                            update(row.id, { description })
+                          }
+                        />
+                      )}
+                  </li>
+                ))}
+              </ul>
             </section>
           ))}
-          {result.exclusions && result.exclusions.length > 0 && (
-            <section className="group">
-              <h3>Explicit exclusions</h3>
-              {result.exclusions.map((exclusion) => (
-                <article className="req" key={exclusion.id}>
-                  <p>{exclusion.description}</p>
-                  {exclusion.evidence && (
-                    <small>Source · “{exclusion.evidence.quote}”</small>
-                  )}
-                </article>
-              ))}
-            </section>
-          )}
-        </div>
-        <div hidden={tab !== "Questions"} className="group">
-          <h3>Client questions</h3>
-          <p>
-            Record each answer as a complete scope statement, then confirm it
-            for the brief.
-          </p>
-          {result.questions
-            .filter((q) => {
-              const requirement = result.requirements.find(
-                (r) => r.id === q.requirementId,
-              );
-              return requirement && !requirement.rejected;
-            })
-            .map((q) => {
-              const answer = result.answers.find((a) => a.questionId === q.id);
-              const target = result.requirements.find(
-                (r) => r.id === q.requirementId,
-              )!;
-              const draft = drafts[q.id] ?? answer?.text ?? "";
-              return (
-                <form
-                  className="question"
-                  key={q.id}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const text = draft.trim();
-                    if (!text) return;
-                    setResult((prev) => ({
-                      ...prev,
-                      answers: [
-                        ...prev.answers.filter((a) => a.questionId !== q.id),
-                        { questionId: q.id, text },
-                      ],
-                      requirements: prev.requirements.map((r) =>
-                        r.id === q.requirementId
-                          ? {
-                              ...r,
-                              description: text,
-                              classification: "confirmed",
-                              deliverable:
-                                initial.requirements.find(
-                                  (orig) => orig.id === r.id,
-                                )?.classification === "unclear"
-                                  ? false
-                                  : r.deliverable,
-                            }
-                          : r,
-                      ),
-                    }));
-                    setDone((prev) =>
-                      prev.filter((id) => id !== q.requirementId),
-                    );
-                    notify("Answer confirmed in the project brief.");
-                  }}
-                >
-                  <span className="kicker">
-                    {q.priority} priority
-                    {target.classification === "confirmed" ? " · Resolved" : ""}
-                  </span>
-                  <label htmlFor={"answer-" + q.requirementId}>
-                    {q.prompt}
-                  </label>
-                  <textarea
-                    id={"answer-" + q.requirementId}
-                    value={draft}
-                    maxLength={1500}
-                    onFocus={() => setSelected(q.requirementId)}
+          <section>
+            <h3>Deliverables checklist</h3>
+            {doc.checklist.length ? (
+              doc.checklist.map((row) => (
+                <label key={row.id} className="checkrow">
+                  <input
+                    type="checkbox"
+                    checked={row.done}
                     onChange={(e) =>
-                      setDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))
+                      setDone(
+                        e.target.checked
+                          ? [...done, row.id]
+                          : done.filter((id) => id !== row.id),
+                      )
                     }
                   />
-                  <Button variant="outline" disabled={!draft.trim()}>
-                    <Check size={14} />
-                    Confirm answer
-                  </Button>
-                  {answer && (
-                    <label className="checkrow">
-                      <input
-                        type="checkbox"
-                        checked={target.deliverable}
-                        onChange={(e) =>
-                          update(target.id, { deliverable: e.target.checked })
-                        }
-                      />
-                      Include as a deliverable
-                    </label>
-                  )}
-                </form>
-              );
-            })}
-          <Copy
-            label="Questions"
-            value={result.questions
-              .filter((q) => {
-                const r = result.requirements.find(
-                  (r) => r.id === q.requirementId,
-                );
-                return r && !r.rejected && r.classification !== "confirmed";
-              })
-              .map((q) => q.priority.toUpperCase() + " — " + q.prompt)
-              .join("\n")}
-            notify={notify}
-          />
+                  {row.description}
+                </label>
+              ))
+            ) : (
+              <p>No confirmed deliverables yet.</p>
+            )}
+          </section>
+        </article>
+        <div className="toolbar stage-footer">
+          <Button variant="outline" onClick={() => navigate(2)}>
+            Back to Clarification
+          </Button>
+          <Button variant="quiet" onClick={reset}>
+            Start New Analysis
+          </Button>
         </div>
-        <div hidden={tab !== "Brief & checklist"} className="group">
-          <div className="kicker">
-            <FileText size={14} />
-            Confirmed scope
-          </div>
-          <h3>{brief.title}</h3>
-          {brief.items.length ? (
-            brief.items.map((row) => (
-              <div className="output-line" key={row.id}>
-                <p>{row.description}</p>
-                <Wording
-                  item={result.requirements.find((r) => r.id === row.id)!}
-                  label="Edit brief item"
-                  save={(text) => edit(row.id, text)}
-                />
-              </div>
-            ))
-          ) : (
-            <p>Confirm a requirement to start the brief.</p>
-          )}
-          <Copy label="Brief" value={briefText} notify={notify} />
-          <hr />
-          <h3>Deliverables checklist</h3>
-          {checklist.length ? (
-            checklist.map((row) => (
-              <label className="checkrow" key={row.id}>
-                <input
-                  type="checkbox"
-                  checked={row.done}
-                  onChange={(e) =>
-                    setDone((prev) =>
-                      e.target.checked
-                        ? [...prev, row.id]
-                        : prev.filter((id) => id !== row.id),
-                    )
-                  }
-                />
-                {row.description}
-              </label>
-            ))
-          ) : (
-            <p>No confirmed deliverables yet.</p>
-          )}
-          <div className="actions">
-            <Copy label="Checklist" value={listText} notify={notify} />
-            <Copy
-              label="Complete brief"
-              value={
-                briefText &&
-                [briefText, listText && "Deliverables checklist\n" + listText]
-                  .filter(Boolean)
-                  .join("\n\n")
-              }
-              notify={notify}
-            />
-          </div>
-        </div>
-      </section>
-    </div>
+      </div>
+    </>
   );
 }

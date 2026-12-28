@@ -7,7 +7,8 @@ import {
   ClipboardPaste,
   FileText,
   Plus,
-  RotateCcw,
+  Check,
+  LoaderCircle,
 } from "lucide-react";
 import { Brand } from "./brand";
 import { Button } from "./ui/button";
@@ -15,6 +16,14 @@ import { Review } from "./review";
 import { exampleRequests } from "@/lib/analysis";
 import type { AnalysisResult } from "@/lib/models";
 
+import "./workspace.css";
+
+const steps = [
+  "Project Request",
+  "Review Analysis",
+  "Client Clarification",
+  "Final Brief",
+];
 const MAX_REQUEST_LENGTH = 10_000;
 
 export default function Workspace({ exampleId }: { exampleId?: string }) {
@@ -27,6 +36,18 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
   const [error, setError] = useState("");
   const editor = useRef<HTMLTextAreaElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
+  const [step, setStep] = useState(0);
+  const [furthest, setFurthest] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  function navigate(next: number) {
+    setStep(next);
+    setFurthest((previous) => Math.max(previous, next));
+    setNotice("");
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+  }
   const dirty = Boolean(text || result);
   useEffect(() => {
     if (!notice) return;
@@ -49,6 +70,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
     setWorking(false);
   }
   function replace(next: string) {
+    if (next === text && next !== "") return;
     if (
       dirty &&
       !window.confirm("Discard this request and any unsaved review changes?")
@@ -57,6 +79,8 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
     stopAnalysis();
     setText(next);
     setResult(null);
+    setStep(0);
+    setFurthest(0);
     setNotice("");
     setError("");
     requestAnimationFrame(() => editor.current?.focus());
@@ -64,6 +88,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
   async function analyse() {
     const clientRequest = text.trim();
     if (!clientRequest || working) return;
+    if (result?.request.text === clientRequest) return navigate(1);
     activeRequest.current?.abort();
     const controller = new AbortController();
     activeRequest.current = controller;
@@ -88,6 +113,8 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
             : "Analysis could not be completed. Please try again.";
         throw new Error(message);
       }
+      if (activeRequest.current !== controller) return;
+      navigate(1);
       setResult(data as AnalysisResult);
       setNotice("AI analysis ready for review.");
     } catch (err) {
@@ -135,43 +162,58 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
         </div>
       </header>
       <main id="main" className="wrap work">
-        <div className="eyebrow">
-          <b />
-          Analysis workspace
-        </div>
-        <div className="work-heading">
-          <div>
-            <h1>
-              {result ? (
-                result.request.title
-              ) : (
-                <>
-                  Analyse a <em>request.</em>
-                </>
-              )}
-            </h1>
-            <p>
-              {result
-                ? result.summary ||
-                  "Review the evidence, resolve open questions and prepare your brief."
-                : "Start with the client's original message. Choose an example or paste your own request for AI analysis."}
-            </p>
+        <nav className="journey" aria-label="Workspace progress">
+          {steps.map((name, i) => (
+            <button
+              key={name}
+              disabled={i > furthest}
+              aria-current={step === i ? "step" : undefined}
+              data-complete={i < furthest}
+              onClick={() => navigate(i)}
+            >
+              <span className="step-number">
+                {i < furthest && i !== step ? (
+                  <Check size={16} />
+                ) : (
+                  String(i + 1).padStart(2, "0")
+                )}
+              </span>
+              <span>{name}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="stage-heading" key={step}>
+          <div className="eyebrow">
+            <b /> Step 0{step + 1} of 04
           </div>
-          {result && (
-            <Button variant="outline" onClick={() => replace("")}>
-              <RotateCcw size={15} />
-              Reset analysis
-            </Button>
-          )}
+          <h1 tabIndex={-1} ref={heading}>
+            {
+              [
+                "What does your client need?",
+                "Review the analysis",
+                "Clarify with your client",
+                "Final project brief",
+              ][step]
+            }
+          </h1>
+          <p>
+            {
+              [
+                "Paste your client’s message or choose an example. We’ll identify the scope and the decisions to discuss.",
+                "Check each requirement against the words your client used.",
+                "Ask your client these questions before recording their answers. You can leave decisions open and prepare a partial brief.",
+                "Review the confirmed scope and outstanding decisions before sharing.",
+              ][step]
+            }
+          </p>
         </div>
-        {!result ? (
+        {step === 0 && (
           <section className="editor">
             <div className="sheet-head">
               <span>
                 <FileText size={18} />
                 <label htmlFor="request">Original request</label>
               </span>
-              <small>AI ANALYSIS</small>
             </div>
             <div className="editor-body">
               <div className="editor-tools">
@@ -228,6 +270,10 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
                 maxLength={MAX_REQUEST_LENGTH}
                 value={text}
                 onChange={(e) => {
+                  if (result) {
+                    replace(e.target.value);
+                    return;
+                  }
                   if (working) stopAnalysis();
                   setText(e.target.value);
                   setError("");
@@ -255,14 +301,35 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
                   personal information.
                 </small>
                 <Button disabled={!text.trim() || working} onClick={analyse}>
-                  {working ? "Analysing…" : "Analyse request"}
+                  {working ? (
+                    <>
+                      <LoaderCircle className="spin" size={16} /> Analysing your
+                      request…
+                    </>
+                  ) : result ? (
+                    "Review analysis"
+                  ) : (
+                    "Analyse request"
+                  )}
                   <ArrowRight size={16} />
                 </Button>
               </div>
             </div>
           </section>
-        ) : (
-          <Review initial={result} notify={setNotice} />
+        )}
+        {working && (
+          <p role="status">
+            Checking the request for requirements, evidence and open decisions…
+          </p>
+        )}
+        {result && (
+          <Review
+            initial={result}
+            step={step}
+            navigate={navigate}
+            notify={setNotice}
+            reset={() => replace("")}
+          />
         )}
         <p className="notice" role="status" aria-live="polite">
           {notice}
