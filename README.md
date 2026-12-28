@@ -2,7 +2,7 @@
 
 HackTheFuture Hackathon · Silicon Squad
 
-Phase 1 turns three local sample requests into evidence-linked reviews, editable project briefs and deliverables checklists. Open the bakery example on the landing page to try the workflow. Custom input stays in the browser and receives a message explaining the demo limit.
+BriefReady turns a client project request into an evidence-linked review, editable project brief and deliverables checklist. The workspace sends requests to Groq for AI requirement extraction through `POST /api/analyze`, verifies source quotes against the original text and returns structured results for human review.
 
 The landing hero also includes a Glyph Mound voice-input specimen: a mound of monospace glyphs rises in the source-review drawing, streams particles into the client message word by word, and loops the take.
 
@@ -20,13 +20,15 @@ Open http://localhost:3000 or http://localhost:3000/workspace. The same process 
 
 ## Configuration
 
-Phase 1 requires no credentials. On a fresh checkout, you can copy the sanitised root `.env.example` to the ignored `.env.local`. The Groq and MongoDB placeholders are reserved for future server-side integrations.
+Copy the sanitised root `.env.example` to the ignored `.env.local` and set `GROQ_API_KEY`. `GROQ_MODEL` defaults to `openai/gpt-oss-120b` and must support Groq Structured Outputs; an unsupported model value returns a safe 503, so set it to a supported model such as `openai/gpt-oss-120b`. `MONGODB_URI` is reserved for a future persistence phase.
+
+`POST /api/analyze` accepts `{ "request": "..." }` up to 10,000 characters, runs in the Node.js runtime, and returns an `AnalysisResult`. Invalid input receives a safe 4xx error; provider failures receive safe 429/502/503/504 responses. Requests are sent to Groq, so do not submit confidential or personal information. The endpoint includes a per-instance in-memory rate limit and never logs request text, API keys, or raw model responses.
 
 Pages and API Route Handlers share the Next.js App Router under `src/app/`. The health handler runs in the Node.js runtime. The API fallback in `src/server/` preserves JSON errors and the 16 KiB body limit. Configure one Vercel project with the repository root and the Next.js preset.
 
 ## Review and export
 
-Fixture source ranges refer to the original request. Missing information has no quoted evidence. Confirm an unclear item directly or answer its question with a complete scope statement. Confirmed answers enter the brief. Use the deliverable control when an answer describes work to deliver. Rejection immediately removes an item from both outputs. Editing a brief item updates its reviewed wording. Work is held in memory for the current review.
+Source ranges refer to the original request. Missing information has no quoted evidence. Confirm an unclear item directly or answer its question with a complete scope statement. Confirmed answers enter the brief. Use the deliverable control when an answer describes work to deliver. Rejection immediately removes an item from both outputs. Editing a brief item updates its reviewed wording. Work is held in memory for the current review.
 
 ## Voice input specimen
 
@@ -39,5 +41,5 @@ Fixture source ranges refer to the original request. Missing information has no 
 
 ## Verification
 
-Run `npm run lint`, `npm run typecheck`, and `npm test` at the root. The last command builds the production application and tests its API. Run `npx playwright install chromium` and `npm run test:e2e` for the UI regression suite. To use an installed Google Chrome instead, set `PLAYWRIGHT_CHANNEL=chrome`. Both suites start or reuse the production application on port 3100. Use `npm run build` and `npm start` to serve the production build directly.
+Run `npm run lint`, `npm run typecheck`, and `npm test` at the root. The last command builds the production application and tests its API. Run `npx playwright install chromium` and `npm run test:e2e` for the UI regression suite. The Playwright config starts a local mock Groq provider and points the test server at it, so tests do not spend live API credits. To use an installed Google Chrome instead, set `PLAYWRIGHT_CHANNEL=chrome`. Both suites start or reuse the production application on port 3100. Use `npm run build` and `npm start` to serve the production build directly.
 

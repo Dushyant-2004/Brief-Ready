@@ -7,7 +7,12 @@ const test = base.extend<{ consoleCheck: void }>({
       const errors: string[] = [];
       page.on("pageerror", (err) => errors.push(err.message));
       page.on("console", (msg) => {
-        if (msg.type() === "error") errors.push(msg.text());
+        if (
+          msg.type() === "error" &&
+          // One test deliberately exercises the safe 503 error state.
+          !msg.text().includes("status of 503")
+        )
+          errors.push(msg.text());
       });
       await use();
       expect(errors).toEqual([]);
@@ -139,14 +144,31 @@ test("human review, updates, checklist, clipboard and discard protection", async
   ).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Reset analysis" }).click();
+  await expect(page.getByText("Sent to Groq for AI analysis")).toBeVisible();
   await page.evaluate(() => navigator.clipboard.writeText("A custom request"));
   await page.getByRole("button", { name: "Paste", exact: true }).click();
   await expect(page.getByLabel("Original request")).toHaveValue(
     "A custom request",
   );
   await page.getByRole("button", { name: "Analyse request" }).click();
+  await expect(
+    page.getByRole("button", { name: "Deliver the requested work.", exact: true }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Reset analysis" }).click();
+  await expect(
+    page.getByRole("button", { name: "Analyse request" }),
+  ).toBeDisabled();
+  await page.evaluate(() =>
+    navigator.clipboard.writeText("MOCK_SERVER_ERROR request"),
+  );
+  await page.getByRole("button", { name: "Paste", exact: true }).click();
+  await page.getByRole("button", { name: "Analyse request" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "Custom requests",
+    "temporarily unavailable",
+  );
+  await expect(page.getByLabel("Original request")).toHaveValue(
+    "MOCK_SERVER_ERROR request",
   );
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Clear input" }).click();

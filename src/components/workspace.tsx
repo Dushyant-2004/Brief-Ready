@@ -12,8 +12,10 @@ import {
 import { Brand } from "./brand";
 import { Button } from "./ui/button";
 import { Review } from "./review";
-import { demoService, exampleRequests } from "@/lib/analysis";
+import { exampleRequests } from "@/lib/analysis";
 import type { AnalysisResult } from "@/lib/models";
+
+const MAX_REQUEST_LENGTH = 10_000;
 
 export default function Workspace({ exampleId }: { exampleId?: string }) {
   const [text, setText] = useState(
@@ -24,6 +26,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const editor = useRef<HTMLTextAreaElement>(null);
+  const activeRequest = useRef<AbortController | null>(null);
   const dirty = Boolean(text || result);
   useEffect(() => {
     if (!notice) return;
@@ -39,12 +42,19 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
     window.addEventListener("beforeunload", leave);
     return () => window.removeEventListener("beforeunload", leave);
   }, [dirty]);
+  useEffect(() => () => activeRequest.current?.abort(), []);
+  function stopAnalysis() {
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    setWorking(false);
+  }
   function replace(next: string) {
     if (
       dirty &&
       !window.confirm("Discard this request and any unsaved review changes?")
     )
       return;
+    stopAnalysis();
     setText(next);
     setResult(null);
     setNotice("");
@@ -52,18 +62,52 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
     requestAnimationFrame(() => editor.current?.focus());
   }
   async function analyse() {
+    const clientRequest = text.trim();
+    if (!clientRequest || working) return;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setWorking(true);
     setError("");
     setNotice("");
     try {
-      setResult(await demoService.analyse(text));
-      setNotice("Local example ready for review.");
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request: clientRequest }),
+        signal: controller.signal,
+      });
+      const data: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message =
+          data &&
+          typeof data === "object" &&
+          "error" in data &&
+          typeof data.error === "string"
+            ? data.error
+            : "Analysis could not be completed. Please try again.";
+        throw new Error(message);
+      }
+      setResult(data as AnalysisResult);
+      setNotice("AI analysis ready for review.");
     } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof TypeError) {
+        setError(
+          "Could not reach the analysis service. Check your connection and try again.",
+        );
+        return;
+      }
       setError(
-        err instanceof Error ? err.message : "Analysis could not be opened.",
+        err instanceof Error
+          ? err.message
+          : "Analysis could not be completed. Please try again.",
       );
     } finally {
-      setWorking(false);
+      if (activeRequest.current === controller) {
+        activeRequest.current = null;
+        setWorking(false);
+      }
     }
   }
   return (
@@ -108,8 +152,9 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
             </h1>
             <p>
               {result
-                ? "Review the evidence, resolve open questions and prepare your brief."
-                : "Start with the client's original message. Choose an example to try the local demonstration."}
+                ? result.summary ||
+                  "Review the evidence, resolve open questions and prepare your brief."
+                : "Start with the client's original message. Choose an example or paste your own request for AI analysis."}
             </p>
           </div>
           {result && (
@@ -126,7 +171,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
                 <FileText size={18} />
                 <label htmlFor="request">Original request</label>
               </span>
-              <small>LOCAL DEMO</small>
+              <small>AI ANALYSIS</small>
             </div>
             <div className="editor-body">
               <div className="editor-tools">
@@ -158,11 +203,12 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
                   onClick={async () => {
                     try {
                       const pasted = await navigator.clipboard.readText();
-                      if (pasted && pasted.length <= 12000) replace(pasted);
+                      if (pasted && pasted.length <= MAX_REQUEST_LENGTH)
+                        replace(pasted);
                       else
                         setNotice(
                           pasted
-                            ? "Request exceeds 12,000 characters."
+                            ? `Request exceeds ${MAX_REQUEST_LENGTH.toLocaleString("en-US")} characters.`
                             : "Clipboard is empty.",
                         );
                     } catch {
@@ -179,9 +225,10 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
               <textarea
                 id="request"
                 ref={editor}
-                maxLength={12000}
+                maxLength={MAX_REQUEST_LENGTH}
                 value={text}
                 onChange={(e) => {
+                  if (working) stopAnalysis();
                   setText(e.target.value);
                   setError("");
                   setNotice("");
@@ -190,7 +237,8 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
               />
               <div className="counter">
                 <small>
-                  {text.length.toLocaleString("en-US")} / 12,000 characters
+                  {text.length.toLocaleString("en-US")} /{" "}
+                  {MAX_REQUEST_LENGTH.toLocaleString("en-US")} characters
                 </small>
                 <button disabled={!text} onClick={() => replace("")}>
                   Clear input
@@ -202,7 +250,10 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
                 </p>
               )}
               <div className="editor-bottom">
-                <small>Phase 1 · Three local examples</small>
+                <small>
+                  Sent to Groq for AI analysis. Do not include confidential or
+                  personal information.
+                </small>
                 <Button disabled={!text.trim() || working} onClick={analyse}>
                   {working ? "Analysing…" : "Analyse request"}
                   <ArrowRight size={16} />

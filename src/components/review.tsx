@@ -101,7 +101,7 @@ function Wording({
 
 export function Review({ initial, notify }: Props) {
   const [result, setResult] = useState(initial);
-  const [selected, setSelected] = useState(initial.requirements[0].id);
+  const [selected, setSelected] = useState(initial.requirements[0]?.id ?? "");
   const [tab, setTab] = useState("Requirements");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [done, setDone] = useState<string[]>([]);
@@ -199,6 +199,8 @@ export function Review({ initial, notify }: Props) {
                       </div>
                     )}
                     {r.rejected && <small>Rejected</small>}
+                    {r.reason && <small>{r.reason}</small>}
+                    {r.impact && <small>{r.impact}</small>}
                     <div className="actions compact">
                       <Wording
                         item={r}
@@ -252,6 +254,19 @@ export function Review({ initial, notify }: Props) {
                 ))}
             </section>
           ))}
+          {result.exclusions && result.exclusions.length > 0 && (
+            <section className="group">
+              <h3>Explicit exclusions</h3>
+              {result.exclusions.map((exclusion) => (
+                <article className="req" key={exclusion.id}>
+                  <p>{exclusion.description}</p>
+                  {exclusion.evidence && (
+                    <small>Source · “{exclusion.evidence.quote}”</small>
+                  )}
+                </article>
+              ))}
+            </section>
+          )}
         </div>
         <div hidden={tab !== "Questions"} className="group">
           <h3>Client questions</h3>
@@ -260,11 +275,12 @@ export function Review({ initial, notify }: Props) {
             for the brief.
           </p>
           {result.questions
-            .filter(
-              (q) =>
-                !result.requirements.find((r) => r.id === q.requirementId)
-                  ?.rejected,
-            )
+            .filter((q) => {
+              const requirement = result.requirements.find(
+                (r) => r.id === q.requirementId,
+              );
+              return requirement && !requirement.rejected;
+            })
             .map((q) => {
               const answer = result.answers.find((a) => a.questionId === q.id);
               const target = result.requirements.find(

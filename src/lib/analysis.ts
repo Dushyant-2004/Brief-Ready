@@ -6,21 +6,6 @@ import type {
   ProjectRequest,
 } from "./models";
 
-export interface AnalysisService {
-  analyse(text: string): Promise<AnalysisResult>;
-}
-export const demoService: AnalysisService = {
-  async analyse(text) {
-    const example = examples.find(
-      ({ request }) => request.text === text.trim(),
-    );
-    if (!example)
-      throw new Error(
-        "Custom requests need live analysis in Phase 2. Choose a local example to explore the review workflow.",
-      );
-    return structuredClone(example);
-  },
-};
 export const exampleRequests: ProjectRequest[] = examples.map(
   ({ request }) => request,
 );

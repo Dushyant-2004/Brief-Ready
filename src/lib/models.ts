@@ -16,6 +16,9 @@ export interface ExtractedRequirement {
   evidence?: SourceEvidence;
   rejected?: boolean;
   deliverable: boolean;
+  category?: string;
+  reason?: string;
+  impact?: string;
 }
 export interface MissingInformation extends ExtractedRequirement {
   classification: "missing";
@@ -40,9 +43,22 @@ export interface ProjectBrief {
   title: string;
   items: { id: string; description: string }[];
 }
+export interface AnalysisExclusion {
+  id: string;
+  description: string;
+  evidence?: SourceEvidence;
+}
+export interface AnalysisContradiction {
+  id: string;
+  description: string;
+  evidence?: SourceEvidence[];
+}
 export interface AnalysisResult {
   request: ProjectRequest;
+  summary?: string;
   requirements: ExtractedRequirement[];
   questions: ClarificationQuestion[];
   answers: ClarificationAnswer[];
+  exclusions?: AnalysisExclusion[];
+  contradictions?: AnalysisContradiction[];
 }
