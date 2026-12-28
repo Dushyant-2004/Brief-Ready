@@ -38,10 +38,15 @@ test("responsive landing, mobile navigation and interactive preview", async ({
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("button", { name: "Open menu" }).click();
   await page.getByRole("link", { name: "How it works" }).click();
-  await page.getByRole("button", { name: /Resolve unclear decisions/ }).click();
-  await expect(page.locator(".step-preview")).toContainText(
-    "place orders online",
-  );
+  await expect(
+    page.locator('#how article[aria-hidden="false"]'),
+  ).toContainText("Meeting & briefing");
+  await page
+    .getByRole("button", { name: "Step 3: Prototype in code" })
+    .click();
+  await expect(
+    page.locator('#how article[aria-hidden="false"]'),
+  ).toContainText("Prototype in code");
   await page.getByRole("link", { name: "Try an example" }).click();
   await expect(page.getByLabel("Original request")).toHaveValue(
     examples[0].request.text,

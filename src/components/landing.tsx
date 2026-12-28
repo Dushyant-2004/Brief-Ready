@@ -2,13 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
   ArrowUpRight,
   Check,
   CheckCheck,
-  ChevronRight,
   FileText,
   ListChecks,
   Menu,
@@ -19,6 +17,7 @@ import {
 import { Brand, Mark } from "./brand";
 import { Button } from "./ui/button";
 import GlyphMoundVoiceInput from "./ui/glyph-mound-voice-input";
+import ProcessStepper from "./ui/process-stepper-line-art";
 import { examples } from "@/fixtures/examples";
 
 const example = examples[0];
@@ -45,32 +44,6 @@ const phrases = [
     note: "The calendar date and deadline flexibility are missing.",
   },
 ] as const;
-const steps = [
-  [
-    "Paste your request",
-    "Start with the client's own words. Paste an email, message or rough scope into the request editor.",
-    "Original request",
-    example.request.text,
-  ],
-  [
-    "Review extracted requirements",
-    "Select a requirement to inspect the exact phrase behind it.",
-    "Source evidence",
-    "“Add a menu” → Display the bakery menu.",
-  ],
-  [
-    "Resolve unclear decisions",
-    "Ask the highest-priority questions first, then confirm the client's answer.",
-    "High priority",
-    "Should customers be able to place orders online?",
-  ],
-  [
-    "Edit and copy your brief",
-    "Refine the wording of confirmed items and copy the brief with its deliverables.",
-    "Project brief",
-    "Build a bakery website. Display the bakery menu.",
-  ],
-];
 const nav = [
   ["How it works", "how"],
   ["Features", "features"],
@@ -188,9 +161,7 @@ function ReviewSheet() {
 
 export default function Landing() {
   const [menu, setMenu] = useState(false);
-  const [step, setStep] = useState(0);
   const [section, setSection] = useState("");
-  const reduce = useReducedMotion();
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -304,40 +275,8 @@ export default function Landing() {
             </div>
           </div>
         </section>
-        <section id="how" className="wrap band">
-          <div className="eyebrow">
-            <b />
-            How it works
-          </div>
-          <h2>
-            Four steps to a <em>clearer scope.</em>
-          </h2>
-          <div className="process">
-            <div>
-              {steps.map(([label], i) => (
-                <button
-                  className="step"
-                  aria-pressed={i === step}
-                  key={label}
-                  onClick={() => setStep(i)}
-                >
-                  <span>0{i + 1}</span>
-                  {label}
-                  <ChevronRight size={17} />
-                </button>
-              ))}
-            </div>
-            <motion.div
-              className="step-preview"
-              key={step}
-              initial={reduce ? false : { opacity: 0.8, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-            >
-              <div className="kicker">{steps[step][2]}</div>
-              <blockquote>{steps[step][3]}</blockquote>
-              <p>{steps[step][1]}</p>
-            </motion.div>
-          </div>
+        <section id="how">
+          <ProcessStepper className="how-stepper" />
         </section>
         <section className="feature-band" id="features">
           <div className="wrap band">

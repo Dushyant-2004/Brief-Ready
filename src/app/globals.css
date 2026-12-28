@@ -3,6 +3,10 @@
   --color-background: var(--paper);
   --color-foreground: var(--ink);
   --color-muted-foreground: var(--muted);
+  --color-muted: #eeece4;
+  --color-primary: var(--ink);
+  --color-primary-foreground: var(--paper);
+  --color-border: var(--line);
 }
 :root {
   --paper: #f8f7f4;
@@ -188,7 +192,6 @@ button {
 }
 .hero,
 .spread,
-.process,
 .feature-row,
 .review-grid {
   display: grid;
@@ -205,8 +208,7 @@ button {
 .drawing-foot,
 .sheet-head small,
 .status,
-.legend,
-.step > span {
+.legend {
   font-size: 11px;
   letter-spacing: 0.105em;
   font-weight: 620;
@@ -236,7 +238,6 @@ h2,
 .quotation,
 blockquote,
 .feature-row h3,
-.step-preview blockquote,
 .group > h3 {
   font-family: var(--serif);
   font-weight: 430;
@@ -258,8 +259,7 @@ h2 em {
 }
 .lede,
 .work-heading p,
-.feature-row p,
-.step-preview p {
+.feature-row p {
   color: var(--muted);
   max-width: 52ch;
 }
@@ -465,33 +465,11 @@ hr {
 .extract hr {
   border-color: #46483f;
 }
-.step {
-  width: 100%;
-  text-align: left;
-  padding: 17px 6px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  gap: 15px;
-  align-items: center;
-  font-size: 17px;
-}
-.step span {
-  color: var(--muted);
-}
-.step svg {
-  margin-left: auto;
-}
-.step[aria-pressed="true"] {
-  color: #9d401b;
-  border-color: var(--accent);
-}
-.step-preview,
 .sample {
   padding: 28px 32px;
   background: #eeece4;
   border-left: 3px solid #bb6c45;
 }
-.step-preview blockquote,
 .sample blockquote {
   font-size: 28px;
   margin: 12px 0;
@@ -529,6 +507,32 @@ hr {
 .closing > svg,
 .closing .btn {
   display: inline-flex;
+}
+/* Keep the Process Stepper's own type and button colours above the site element rules. */
+.ps-root h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: clamp(28px, 1.5vw + 22px, 40px);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+.ps-root ol button {
+  color: var(--muted);
+}
+.ps-root ol button:hover {
+  color: var(--ink);
+}
+/* Keep the stepper's sticky viewport below the site header. */
+.how-stepper > .sticky {
+  top: 73px;
+  height: calc(100svh - 73px);
+}
+@media (max-width: 800px) {
+  .how-stepper > .sticky {
+    top: 63px;
+    height: calc(100svh - 63px);
+  }
 }
 .closing h2 {
   margin-top: 15px;
@@ -790,7 +794,6 @@ textarea {
   }
   .hero,
   .spread,
-  .process,
   .feature-row {
     grid-template-columns: 1fr;
     gap: 28px;
@@ -895,8 +898,7 @@ textarea {
   .editor-body,
   .group,
   .extract,
-  .sample,
-  .step-preview {
+  .sample {
     padding: 15px;
   }
   .quotation {
