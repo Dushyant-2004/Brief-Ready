@@ -602,7 +602,18 @@ export default function GlyphMoundVoiceInput({
       >
         <div
           className="absolute select-none"
-          style={{ left: 18, top: 15, right: 92, fontSize: 14, lineHeight: "19.5px", maxHeight: 78, overflow: "hidden" }}
+          style={{
+            left: 18,
+            top: 15,
+            right: 92,
+            fontSize: 15,
+            lineHeight: "19.5px",
+            fontFamily: "var(--serif)",
+            fontWeight: 430,
+            letterSpacing: "-0.025em",
+            maxHeight: 78,
+            overflow: "hidden",
+          }}
           aria-live="polite"
         >
           <span
@@ -621,7 +632,7 @@ export default function GlyphMoundVoiceInput({
           >
             {listeningLabel}
           </span>
-          <p className="relative m-0" style={{ color: "color-mix(in oklab, var(--color-foreground) 92%, transparent)" }}>
+          <p className="relative m-0" style={{ color: "var(--color-foreground)" }}>
             {words.map((wd, i) => (
               <Fragment key={i}>
                 <span
