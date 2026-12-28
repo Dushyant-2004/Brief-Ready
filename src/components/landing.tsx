@@ -22,6 +22,7 @@ import GlyphMoundVoiceInput from "./ui/glyph-mound-voice-input";
 import { examples } from "@/fixtures/examples";
 
 const example = examples[0];
+const voicePrompts = examples.map((item) => item.request.text);
 const phrases = [
   {
     label: "website for our bakery",
@@ -112,6 +113,7 @@ function OpenLink({
 
 function ReviewSheet() {
   const [active, setActive] = useState(2);
+  const [voicePrompt, setVoicePrompt] = useState(0);
   const marked = phrases.map((phrase, index) => {
     const start = example.request.text.indexOf(phrase.label);
     const previous = phrases[index - 1]?.label;
@@ -169,12 +171,15 @@ function ReviewSheet() {
       </div>
       <GlyphMoundVoiceInput
         className="voice-mound"
-        phrase={example.request.text}
+        phrase={voicePrompts[voicePrompt]}
+        onTranscript={() =>
+          setVoicePrompt((index) => (index + 1) % voicePrompts.length)
+        }
         height={150}
         autoPlay
       />
       <div className="drawing-foot">
-        <span>Bakery website</span>
+        <span>SaaS dashboard</span>
         <span>Interactive specimen</span>
       </div>
     </div>
