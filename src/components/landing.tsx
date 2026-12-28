@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Brand, Mark } from "./brand";
 import { Button } from "./ui/button";
+import GlyphMoundVoiceInput from "./ui/glyph-mound-voice-input";
 import { examples } from "@/fixtures/examples";
 
 const example = examples[0];
@@ -166,6 +167,12 @@ function ReviewSheet() {
           </div>
         </div>
       </div>
+      <GlyphMoundVoiceInput
+        className="voice-mound"
+        phrase={example.request.text}
+        height={150}
+        autoPlay
+      />
       <div className="drawing-foot">
         <span>Bakery website</span>
         <span>Interactive specimen</span>

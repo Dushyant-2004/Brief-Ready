@@ -4,6 +4,8 @@ HackTheFuture Hackathon · Silicon Squad
 
 Phase 1 turns three local sample requests into evidence-linked reviews, editable project briefs and deliverables checklists. Open the bakery example on the landing page to try the workflow. Custom input stays in the browser and receives a message explaining the demo limit.
 
+The landing hero also includes a Glyph Mound voice-input specimen: a mound of monospace glyphs rises in the source-review drawing, streams particles into the client message word by word, and loops the take.
+
 ## Local development
 
 Use Node.js 22 LTS (22.13 or newer) or Node.js 24 LTS and npm. Run the application from the repository root.
@@ -25,6 +27,15 @@ Pages and API Route Handlers share the Next.js App Router under `src/app/`. The 
 ## Review and export
 
 Fixture source ranges refer to the original request. Missing information has no quoted evidence. Confirm an unclear item directly or answer its question with a complete scope statement. Confirmed answers enter the brief. Use the deliverable control when an answer describes work to deliver. Rejection immediately removes an item from both outputs. Editing a brief item updates its reviewed wording. Work is held in memory for the current review.
+
+## Voice input specimen
+
+`src/components/ui/glyph-mound-voice-input.tsx` is a self-contained client component used by the hero `ReviewSheet` in `src/components/landing.tsx`. It follows the shadcn-style component path `src/components/ui` (alias `@/components/ui`) and needs no extra packages, icons or assets.
+
+- Props: `phrase` supplies the words the animation dictates, `variant` switches between `"glyph"` and `"dots"`, `autoPlay` loops the take, `height` sizes the stage, and `onTranscript` receives the completed transcript.
+- In the hero it is passed `example.request.text`, so the voice demo replays the bakery request shown in the sheet above it.
+- It is a scripted visual demo, not live microphone capture or speech recognition.
+- Its Tailwind utilities read `--color-background`, `--color-foreground` and `--color-muted-foreground`, registered in the `@theme` block of `src/app/globals.css`; the component overrides them locally with light paper values so the card matches the source-review drawing.
 
 ## Verification
 
