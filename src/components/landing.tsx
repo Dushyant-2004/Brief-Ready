@@ -15,6 +15,10 @@ import {
   X,
 } from "lucide-react";
 import { Brand, Mark } from "./brand";
+import {
+  INTRO_REPLAY_EVENT,
+  INTRO_STORAGE_KEY,
+} from "./brief-ready-intro";
 import { Button } from "./ui/button";
 import GlyphMoundVoiceInput from "./ui/glyph-mound-voice-input";
 import ProcessStepper from "./ui/process-stepper-line-art";
@@ -357,6 +361,20 @@ export default function Landing() {
             <Brand />
           </Link>
           <span>Built by Silicon Squad</span>
+          <button
+            type="button"
+            className="replay-intro"
+            onClick={() => {
+              try {
+                sessionStorage.removeItem(INTRO_STORAGE_KEY);
+              } catch {
+                // Storage can be blocked; replay still works for this page view.
+              }
+              window.dispatchEvent(new Event(INTRO_REPLAY_EVENT));
+            }}
+          >
+            Replay Intro
+          </button>
           <a href="#intro">Back to top ↑</a>
         </div>
       </footer>

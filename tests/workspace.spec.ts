@@ -25,6 +25,13 @@ const test = base.extend<{ consoleCheck: void }>({
 test("responsive landing, mobile navigation and interactive preview", async ({
   page,
 }, info) => {
+  await page.addInitScript(() => {
+    try {
+      sessionStorage.setItem("briefready.intro.v1", "seen");
+    } catch {
+      // Storage is not needed for this landing regression test.
+    }
+  });
   for (const width of [320, 375, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");

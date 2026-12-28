@@ -39,6 +39,10 @@ Source ranges refer to the original request. Missing information has no quoted e
 - It is a scripted visual demo, not live microphone capture or speech recognition.
 - Its Tailwind utilities read `--color-background`, `--color-foreground` and `--color-muted-foreground`, registered in the `@theme` block of `src/app/globals.css`; the component overrides them locally with light paper values so the card matches the source-review drawing.
 
+## Intro animation
+
+`src/components/brief-ready-intro.tsx` plays the BriefReady introduction on the homepage only, before `Landing`. It is server-rendered with an inline boot script that sets `data-br-intro="pending"` before first paint, so the homepage does not flash while the client hydrates. The intro plays once per browser session using `sessionStorage` key `briefready.intro.v1`, skips automatically for `prefers-reduced-motion: reduce`, and never mounts on `/workspace`, API routes or unknown pages. The footer "Replay Intro" button clears the session key and reopens the sequence; reduced-motion visitors can step through it manually. Artwork is served from `public/briefready/` in AVIF and WebP with a PNG fallback. If JavaScript never hydrates, an 8-second failsafe reveals the homepage.
+
 ## Verification
 
 Run `npm run lint`, `npm run typecheck`, and `npm test` at the root. The last command builds the production application and tests its API. Run `npx playwright install chromium` and `npm run test:e2e` for the UI regression suite. The Playwright config starts a local mock Groq provider and points the test server at it, so tests do not spend live API credits. To use an installed Google Chrome instead, set `PLAYWRIGHT_CHANNEL=chrome`. Both suites start or reuse the production application on port 3100. Use `npm run build` and `npm start` to serve the production build directly.

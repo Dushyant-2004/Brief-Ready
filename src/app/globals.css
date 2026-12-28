@@ -545,12 +545,23 @@ footer .navbar {
   padding-block: 15px;
 }
 footer .navbar > span,
-footer .navbar > a:last-child {
+footer .navbar > a:last-child,
+footer .navbar > .replay-intro {
   font-size: 13px;
   color: var(--muted);
 }
-footer .navbar > a:last-child {
+footer .navbar > .replay-intro {
   margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+footer .navbar > .replay-intro:hover {
+  color: #a3401c;
+}
+footer .navbar > a:last-child {
+  margin-left: 0;
 }
 .workspace-label {
   padding-left: 18px;
@@ -931,6 +942,9 @@ textarea {
   }
   footer .navbar > span {
     margin-left: auto;
+  }
+  footer .navbar > .replay-intro {
+    margin-left: 0;
   }
   footer .navbar > a:last-child {
     margin-left: 0;

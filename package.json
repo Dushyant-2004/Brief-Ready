@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:e2e": "playwright test tests/workspace.spec.ts tests/analyze.spec.ts",
+    "test:e2e": "playwright test tests/workspace.spec.ts tests/analyze.spec.ts tests/intro.spec.ts",
     "test": "npm run build && playwright test tests/health.spec.ts tests/analyze.spec.ts"
   },
   "dependencies": {
