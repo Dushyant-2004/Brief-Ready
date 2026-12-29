@@ -511,32 +511,6 @@ hr {
 .closing .btn {
   display: inline-flex;
 }
-/* Keep the Process Stepper's own type and button colours above the site element rules. */
-.ps-root h2 {
-  margin: 0;
-  font-family: inherit;
-  font-size: clamp(30px, 1.62vw + 24px, 43px);
-  font-weight: 400;
-  letter-spacing: -0.015em;
-  line-height: 1.15;
-}
-.ps-root ol button {
-  color: var(--muted);
-}
-.ps-root ol button:hover {
-  color: var(--ink);
-}
-/* Keep the stepper's sticky viewport below the site header. */
-.how-stepper > .sticky {
-  top: 73px;
-  height: calc(100svh - 73px);
-}
-@media (max-width: 800px) {
-  .how-stepper > .sticky {
-    top: 63px;
-    height: calc(100svh - 63px);
-  }
-}
 .closing h2 {
   margin-top: 15px;
 }

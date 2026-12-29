@@ -25,13 +25,6 @@ const test = base.extend<{ consoleCheck: void }>({
 test("responsive landing, mobile navigation and interactive preview", async ({
   page,
 }, info) => {
-  await page.addInitScript(() => {
-    try {
-      sessionStorage.setItem("briefready.intro.v1", "seen");
-    } catch {
-      // Storage is not needed for this landing regression test.
-    }
-  });
   for (const width of [320, 375, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
@@ -51,14 +44,8 @@ test("responsive landing, mobile navigation and interactive preview", async ({
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("button", { name: "Open menu" }).click();
   await page.getByRole("link", { name: "How it works" }).click();
-  await expect(page.locator('#how article[aria-hidden="false"]')).toContainText(
-    "Meeting & briefing",
-  );
-  await page.getByRole("button", { name: "Step 3: Prototype in code" }).click();
-  await expect(page.locator('#how article[aria-hidden="false"]')).toContainText(
-    "Prototype in code",
-  );
-  await page.getByRole("link", { name: "Launch Brief Engine" }).click();
+  await expect(page.getByRole("heading", { name: "From Confusion to Clarity." })).toBeInViewport();
+  await page.getByRole("link", { name: "Start Brief Analysis" }).click();
   await expect(page.getByLabel("Original request")).toHaveValue("");
 });
 

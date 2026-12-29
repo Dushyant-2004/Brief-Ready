@@ -14,13 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { Brand, Mark } from "./brand";
-import {
-  INTRO_REPLAY_EVENT,
-  INTRO_STORAGE_KEY,
-} from "./brief-ready-intro";
+import BriefReadyIntro, { INTRO_REPLAY_EVENT } from "./brief-ready-intro";
 import { Button } from "./ui/button";
 import GlyphMoundVoiceInput from "./ui/glyph-mound-voice-input";
-import ProcessStepper from "./ui/process-stepper-line-art";
 import { examples } from "@/fixtures/examples";
 
 const example = examples[0];
@@ -295,7 +291,7 @@ export default function Landing() {
               details and ask better client questions before development begins.
             </p>
             <div className="actions">
-              <OpenLink>Launch Brief Engine</OpenLink>
+              <OpenLink>Start Brief Analysis</OpenLink>
             </div>
           </div>
           <ReviewSheet />
@@ -340,8 +336,13 @@ export default function Landing() {
             </div>
           </div>
         </section>
-        <section id="how">
-          <ProcessStepper className="how-stepper" />
+        <section id="how" className="wrap how-story" aria-labelledby="how-title">
+          <h2 id="how-title">From Confusion to Clarity.</h2>
+          <p>See how BriefReady transforms a vague client conversation into an actionable project brief.</p>
+          <BriefReadyIntro />
+          <Button asChild>
+            <WorkspaceLink href="/workspace">Try BriefReady yourself →</WorkspaceLink>
+          </Button>
         </section>
         <section className="feature-band" id="features">
           <div className="wrap band">
@@ -422,20 +423,13 @@ export default function Landing() {
             <Brand />
           </Link>
           <span>Built by Silicon Squad</span>
-          <button
-            type="button"
+          <a
+            href="#how"
             className="replay-intro"
-            onClick={() => {
-              try {
-                sessionStorage.removeItem(INTRO_STORAGE_KEY);
-              } catch {
-                // Storage can be blocked; replay still works for this page view.
-              }
-              window.dispatchEvent(new Event(INTRO_REPLAY_EVENT));
-            }}
+            onClick={() => window.dispatchEvent(new Event(INTRO_REPLAY_EVENT))}
           >
             Replay Intro
-          </button>
+          </a>
           <a href="#intro">Back to top ↑</a>
         </div>
       </footer>

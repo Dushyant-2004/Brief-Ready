@@ -96,6 +96,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [startingNewAnalysis, setStartingNewAnalysis] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const [step, setStep] = useState(() => saved?.step ?? 0);
@@ -135,6 +136,27 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
     const timer = window.setTimeout(() => setNotice(""), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    if (!startingNewAnalysis) return;
+    const timer = window.setTimeout(() => {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+      setWorking(false);
+      clearStoredWorkspace();
+      setText("");
+      setResult(null);
+      setStep(0);
+      setFurthest(0);
+      setNotice("");
+      setError("");
+      setStartingNewAnalysis(false);
+      requestAnimationFrame(() => {
+        heading.current?.focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [startingNewAnalysis]);
   useEffect(() => () => activeRequest.current?.abort(), []);
   function stopAnalysis() {
     activeRequest.current?.abort();
@@ -407,8 +429,16 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
             step={step}
             navigate={navigate}
             notify={setNotice}
-            reset={() => replace("")}
+            reset={() => setStartingNewAnalysis(true)}
           />
+        )}
+        {startingNewAnalysis && (
+          <div className="new-analysis-overlay" role="dialog" aria-modal="true">
+            <div className="new-analysis-window" role="status" aria-live="polite">
+              <LoaderCircle className="spin" size={18} />
+              <span>Starting new Analysis.....</span>
+            </div>
+          </div>
         )}
         <p className="notice" role="status" aria-live="polite">
           {notice}
