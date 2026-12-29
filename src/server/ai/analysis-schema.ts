@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AnalysisResult } from "@/lib/models";
+import { decisionTypes, type AnalysisResult } from "@/lib/models";
 
 export const MAX_REQUEST_LENGTH = 10_000;
 export const MAX_REQUEST_BYTES = 64 * 1024;
@@ -42,8 +42,11 @@ export const providerAnalysisSchema = z.object({
   confirmedRequirements: z
     .array(
       z.object({
+        checklistWording: providerText,
         id: providerText,
         category: providerCategory,
+        dependsOn: providerList,
+        decisionKey: providerText,
         description: providerText,
         sourceQuote: providerText,
         sourceOccurrence: providerOccurrence,
@@ -55,6 +58,8 @@ export const providerAnalysisSchema = z.object({
       z.object({
         id: providerText,
         category: providerCategory,
+        dependsOn: providerList,
+        decisionKey: providerText,
         description: providerText,
         sourceQuote: providerText,
         sourceOccurrence: providerOccurrence,
@@ -67,6 +72,8 @@ export const providerAnalysisSchema = z.object({
       z.object({
         id: providerText,
         category: providerCategory,
+        dependsOn: providerList,
+        decisionKey: providerText,
         description: providerText,
         impact: providerText,
       }),
@@ -77,6 +84,10 @@ export const providerAnalysisSchema = z.object({
       z.object({
         id: providerText,
         question: providerText,
+        type: z.enum(decisionTypes).nullable().catch(null),
+        subject: providerText,
+        requirementTemplate: providerText,
+        checklistTemplate: providerText,
         priority: providerPriority,
         relatedRequirementId: providerText,
         options: providerList,
@@ -98,6 +109,7 @@ export const providerAnalysisSchema = z.object({
     .array(
       z.object({
         id: providerText,
+        decisionKey: providerText,
         description: providerText,
         sourceQuote: providerText,
         sourceOccurrence: providerOccurrence,
@@ -141,6 +153,9 @@ export const analysisResultSchema = z.object({
       references: z.array(evidenceSchema).optional(),
       rejected: z.boolean().optional(),
       deliverable: z.boolean(),
+      checklistWording: z.string().optional(),
+      dependsOn: z.array(z.string()).optional(),
+      blockedBy: z.string().optional(),
       category: requirementCategorySchema.optional(),
       reason: z.string().optional(),
       impact: z.string().optional(),
@@ -151,6 +166,10 @@ export const analysisResultSchema = z.object({
       id: z.string(),
       requirementId: z.string(),
       prompt: z.string(),
+      type: z.enum(decisionTypes).optional(),
+      subject: z.string().optional(),
+      requirementTemplate: z.string().optional(),
+      checklistTemplate: z.string().optional(),
       options: z.array(z.string()).optional(),
       reason: z.string().optional(),
       priority: prioritySchema,

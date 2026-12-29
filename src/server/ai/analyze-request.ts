@@ -19,6 +19,8 @@ import {
 import { createGroqClient, readGroqConfig } from "./groq";
 import { SYSTEM_PROMPT, buildUserPrompt } from "./prompts";
 
+import { normalizeQuestion, optionalFeature } from "@/lib/decisions";
+
 const MAX_ATTEMPTS = 3;
 // gpt-oss spends part of max_completion_tokens on reasoning; 4096 often truncates
 // realistic analyses, which strict JSON mode reports as json_validate_failed.
@@ -511,7 +513,24 @@ export function buildAnalysisResult(
     });
   }
 
+  const evidenceRows = [...provider.confirmedRequirements, ...provider.unclearRequirements];
   for (const item of provider.missingInformation) {
+    const same = evidenceRows.find(row => row.category === item.category &&
+      row.decisionKey && row.decisionKey === item.decisionKey && providerIds.has(row.id));
+    // Older JSON responses may repeat an evidenced decision under a different provider ID.
+    const repeated = requirements.filter(r => {
+      const subject = optionalFeature(r);
+      if (subject && /\b(?:whether|inclusion)\b/i.test(item.description))
+        return dedupeKey(item.description).includes(dedupeKey(subject));
+      return r.category === "deadline" && item.category === "deadline" &&
+        /\blaunch\b/i.test(item.description) && /\bdate\b/i.test(item.description) && !/\b(?:milestone|beta|pilot|regional|deadline flexibility)\b/i.test(item.description) &&
+        /\blaunch\b/i.test(r.evidence?.quote ?? "") && r.classification === "unclear";
+    });
+    const existing = (same && providerIds.get(same.id)) || (repeated.length === 1 && repeated[0].id);
+    if (existing) {
+      providerIds.set(item.id, existing);
+      continue;
+    }
     if (
       item.category === "budget" &&
       /^(?:(?:approved|fixed|total|project|confirmed) )*budget(?: amount| range)?[.?]?$/i.test(
@@ -687,6 +706,40 @@ export function buildAnalysisResult(
     });
   }
 
+  for (const row of [
+    ...provider.confirmedRequirements,
+    ...provider.unclearRequirements,
+    ...provider.missingInformation,
+  ]) {
+    const target = requirements.find((r) => r.id === providerIds.get(row.id));
+    const excluded =
+      row.decisionKey &&
+      provider.exclusions.find((x) => x.decisionKey === row.decisionKey);
+    const blocker =
+      excluded &&
+      exclusions.find((x) => x.evidence?.quote === excluded.sourceQuote);
+    if (target && blocker) {
+      target.blockedBy = blocker.id;
+      if (target.classification === "confirmed")
+        target.classification = "unclear";
+    }
+    if (
+      target?.deliverable &&
+      "checklistWording" in row &&
+      typeof row.checklistWording === "string" &&
+      row.checklistWording.trim() &&
+      !/[?]/.test(row.checklistWording)
+    )
+      target.checklistWording = cleanText(row.checklistWording);
+    if (target && row.dependsOn.length) {
+      target.dependsOn = [
+        ...new Set(
+          row.dependsOn.map((id) => providerIds.get(id) ?? "unavailable:" + id),
+        ),
+      ];
+    }
+  }
+
   const questions: AnalysisResult["questions"] = [];
   const questionKeys = new Set<string>();
   for (const item of provider.clarificationQuestions) {
@@ -699,19 +752,124 @@ export function buildAnalysisResult(
     const target = requirements.find((r) => r.id === requirementId);
     if (!target || target.classification === "confirmed") continue;
     questionKeys.add(key);
+    const normalized = normalizeQuestion(
+      {
+        type: item.type ?? undefined,
+        subject: cleanText(item.subject),
+        requirementTemplate: cleanText(item.requirementTemplate),
+        checklistTemplate: cleanText(item.checklistTemplate),
+        id: `q${questions.length + 1}`,
+        requirementId,
+        prompt,
+        priority: target.conflict ? "high" : item.priority,
+        options: [
+          ...new Set(
+            item.options
+              .map(cleanText)
+              .filter((v) => v && clientRequest.includes(v)),
+          ),
+        ].slice(0, 5),
+        reason: cleanText(item.reason),
+      },
+      target,
+    );
+    if (
+      !questions.some(
+        (q) =>
+          q.requirementId === requirementId &&
+          (q.type === normalized.type || q.prompt === normalized.prompt),
+      )
+    )
+      questions.push(normalized);
+  }
+
+  // Backfill a missing implementation decision only for a feature grounded in an optional source clause.
+  // Link unresolved details; existing confirmed requirements retain their independent identity.
+  const implementationChoices = [
+    {
+      feature: /^online payments?$/i,
+      detail: /\bpayment (?:gateway|processor|provider)\b/i,
+      label: "Payment provider",
+      prompt: "Which payment provider do you prefer?",
+      requirement: "Process online payments using {value}.",
+      checklist: "Integrate {value} payment processing.",
+    },
+    {
+      feature: /^(?:user )?(?:authentication|login)$/i,
+      detail: /\b(?:login|sign.in|authentication) (?:provider|method)\b/i,
+      label: "Sign-in method",
+      prompt: "How should users sign in?",
+    },
+    {
+      feature: /^(?:a |an )?mobile (?:application|app)$/i,
+      detail: /\b(?:platforms?|Android|iOS)\b/i,
+      label: "Mobile platforms",
+      prompt: "Which platforms should the app support?",
+    },
+    {
+      feature: /^(?:product )?(?:shipping|delivery)$/i,
+      detail: /\b(?:shipping|delivery) (?:provider|service|method)\b/i,
+      label: "Delivery provider",
+      prompt: "Which delivery provider should handle shipments?",
+    },
+    {
+      feature: /^(?:user )?notifications$/i,
+      detail:
+        /\b(?:notification channels?|email notifications?|push notifications?)\b/i,
+      label: "Notification channels",
+      prompt: "Which channels should send notifications?",
+    },
+    {
+      feature: /^(?:paid )?subscriptions$/i,
+      detail: /\bbilling (?:cycle|interval|frequency)\b/i,
+      label: "Billing cycle",
+      prompt: "How often should subscribers be billed?",
+    },
+    {
+      feature: /^(?:an )?AI (?:assistant|chatbot)$/i,
+      detail: /\b(?:model preference|AI model|model provider)\b/i,
+      label: "AI model preference",
+      prompt: "Which model, if any, does the client require?",
+    },
+  ];
+  for (const choice of implementationChoices) {
+    const parents = requirements.filter(
+      (r) => !r.blockedBy && choice.feature.test(optionalFeature(r) ?? ""),
+    );
+    if (parents.length !== 1) continue;
+    const parent = parents[0];
+    const details = requirements.filter(
+      (r) => r.id !== parent.id && choice.detail.test(r.description),
+    );
+    for (const child of details) {
+      if (child.classification === "missing" && !child.dependsOn?.length)
+        child.dependsOn = [parent.id];
+    }
+    if (
+      details.length ||
+      requirements.some(
+        (r) => r.category === "integration" && r.evidence && r.id !== parent.id,
+      )
+    )
+      continue;
+    const id = "implementation-" + parent.id;
+    requirements.push({
+      id,
+      category: "integration",
+      description: choice.label,
+      classification: "missing",
+      deliverable: false,
+      dependsOn: [parent.id],
+    });
     questions.push({
-      id: `q${questions.length + 1}`,
-      requirementId,
-      prompt,
-      priority: target.conflict ? "high" : item.priority,
-      options: [
-        ...new Set(
-          item.options
-            .map(cleanText)
-            .filter((v) => v && clientRequest.includes(v)),
-        ),
-      ].slice(0, 5),
-      reason: cleanText(item.reason),
+      id: "review-" + id,
+      requirementId: id,
+      type: "free_text",
+      subject: choice.label,
+      priority: "medium",
+      prompt: choice.prompt,
+      requirementTemplate: choice.requirement,
+      checklistTemplate: choice.checklist,
     });
   }
 
@@ -729,10 +887,9 @@ export function buildAnalysisResult(
   }
   const title =
     cleanText(provider.projectTitle).slice(0, 120) || "Project request";
-  const summary = requirements
+  const summary = [...new Set(requirements
     .filter((r) => r.classification === "confirmed")
-    .map((r) => r.evidence?.quote)
-    .join(" ");
+    .map((r) => r.evidence?.quote))].join(" ");
   const result = analysisResultSchema.parse({
     request: { id: "ai-request", title, text: clientRequest },
     ...(summary ? { summary } : {}),

@@ -110,7 +110,7 @@ for (const [index, fixture] of examples.entries()) {
     );
     await button("View All Questions").click();
     await page.getByLabel("Enter a custom response").check();
-    const response = "The client approved the local launch plan.";
+    const response = ["Online ordering is excluded from the current scope.", "Western India", "The civic centre and library"][index];
     await page.getByLabel("Client’s answer").fill(response);
     await button("Next").click();
     await button("Previous").click();

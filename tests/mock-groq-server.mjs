@@ -229,6 +229,103 @@ const fixtures = {
 };
 
 function providerFor(text) {
+  if (text.startsWith("We need a fitness studio website"))
+    return {
+      ...emptyProvider,
+      projectTitle: "Fitness studio website",
+      confirmedRequirements: [
+        [
+          "site",
+          "deliverable",
+          "Develop the fitness studio website.",
+          "fitness studio website",
+        ],
+        [
+          "booking",
+          "feature",
+          "Implement class booking functionality.",
+          "class bookings",
+        ],
+        [
+          "trainer",
+          "feature",
+          "Create trainer profile pages.",
+          "trainer profiles",
+        ],
+        [
+          "budget",
+          "budget",
+          "Maximum budget",
+          "Our maximum budget is ₹75,000.",
+        ],
+      ].map(([id, category, description, sourceQuote]) => ({
+        id,
+        category,
+        description,
+        sourceQuote,
+      })),
+      unclearRequirements: [
+        {
+          id: "payments",
+          category: "feature",
+          description: "Accept online payments.",
+          sourceQuote: "Maybe add online payments later.",
+        },
+        {
+          id: "launch",
+          category: "deadline",
+          description: "Launch date",
+          sourceQuote: "Can we launch by Friday?",
+        },
+      ],
+      missingInformation: [
+        {
+          id: "gateway",
+          category: "integration",
+          description: "Payment provider",
+          dependsOn: ["payments"],
+        },
+        {
+          id: "duplicate",
+          category: "scope",
+          description:
+            "Decision whether online payments are part of the initial launch",
+        },
+        {
+          id: "date-duplicate",
+          category: "deadline",
+          description:
+            "Exact calendar date for the desired launch (which Friday).",
+        },
+      ],
+      exclusions: [
+        {
+          id: "mobile",
+          description: "No mobile app.",
+          sourceQuote: "No mobile app.",
+        },
+      ],
+      clarificationQuestions: [
+        {
+          relatedRequirementId: "payments",
+          type: "single_choice",
+          subject: "online payments",
+          question:
+            "Do you want online payments at launch, or should they be deferred?",
+          priority: "high",
+          requirementTemplate: "Customers can pay online.",
+          checklistTemplate: "Implement online payments.",
+        },
+        {
+          relatedRequirementId: "gateway",
+          type: "single_choice",
+          subject: "Payment provider",
+          question: "Which payment provider do you prefer?",
+          requirementTemplate: "Process online payments using {value}.",
+          checklistTemplate: "Integrate {value} payment processing.",
+        },
+      ],
+    };
   if (!text.includes("MOCK_")) {
     if (text.includes("our bakery")) return fixtures.bakery;
     if (text.includes("our ceramics")) return fixtures.shop;

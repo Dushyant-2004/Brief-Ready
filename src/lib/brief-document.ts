@@ -18,11 +18,11 @@ export const sectionHeadings: Record<string, string> = {
 };
 
 export function briefDocument(
-  result: AnalysisResult,
+  analysis: AnalysisResult,
   done: string[],
   includePending = true,
 ) {
-  const { brief, checklist } = output(result, done);
+  const { brief, checklist, reviewed: result } = output(analysis, done);
   const sections = new Map<string, { id: string; description: string }[]>();
   function add(heading: string, row: { id: string; description: string }) {
     const rows = sections.get(heading) ?? [];
@@ -30,21 +30,27 @@ export function briefDocument(
     sections.set(heading, rows);
   }
   const approved = result.requirements.filter(
-    (r) => !r.rejected && !r.excluded && r.classification === "confirmed",
+    (r) =>
+      !r.rejected &&
+      !r.excluded &&
+      !r.deferred &&
+      r.classification === "confirmed",
   );
   const overview = approved.some((r) => r.category === "scope")
     ? undefined
     : approved.find((r) => r.category === "deliverable");
   for (const item of result.requirements) {
     if (item.rejected) continue;
-    if (item.classification === "confirmed")
+    if (item.classification === "confirmed" || item.excluded || item.deferred)
       add(
-        item.excluded
-          ? "Explicit exclusions"
-          : item === overview
-            ? "Project overview"
-            : (sectionHeadings[item.category ?? ""] ??
-              "Confirmed requirements"),
+        item.deferred
+          ? "Deferred features"
+          : item.excluded
+            ? "Explicit exclusions"
+            : item === overview
+              ? "Project overview"
+              : (sectionHeadings[item.category ?? ""] ??
+                "Confirmed requirements"),
         item,
       );
   }
@@ -55,27 +61,12 @@ export function briefDocument(
       !item.rejected &&
       item.classification !== "confirmed"
     ) {
-      const open = result.questions.filter(
-        (q) =>
-          q.requirementId === item.id &&
-          !result.answers.some((a) => a.questionId === q.id && !a.pending),
+      add(
+        "Pending Client Decisions",
+        item.pendingDescription ? { id: item.id, description:item.pendingDescription } : item.category === "deadline" && item.description.endsWith("?")
+          ? { id: item.id, description: "Confirm the target date for launch." }
+          : item,
       );
-      const notes = result.answers
-        .filter((a) =>
-          result.questions.some(
-            (q) => q.id === a.questionId && q.requirementId === item.id,
-          ),
-        )
-        .filter((a) => a.text)
-        .map((a) => a.text);
-      add("Pending Client Decisions", {
-        id: item.id,
-        description: [
-          item.description,
-          ...open.map((q) => q.prompt),
-          ...notes,
-        ].join(" "),
-      });
     }
   }
   const groups = [...sections].sort(
@@ -93,7 +84,7 @@ export function briefDocument(
     ),
     "Deliverables checklist\n" + (listText || "No confirmed deliverables yet."),
   ].join("\n\n");
-  return { title: brief.title, groups, checklist, listText, text };
+  return { title: brief.title, groups, checklist, listText, text, reviewed: result };
 }
 
 export async function downloadBrief(doc: ReturnType<typeof briefDocument>) {

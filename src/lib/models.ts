@@ -15,6 +15,11 @@ export interface ExtractedRequirement {
   classification: Classification;
   evidence?: SourceEvidence;
   conflict?: boolean;
+  dependsOn?: string[];
+  blockedBy?: string;
+  deferred?: boolean;
+  pendingDescription?: string;
+  reviewNote?: string;
   negativeOptions?: string[];
   references?: SourceEvidence[];
   excluded?: boolean;
@@ -31,7 +36,27 @@ export interface MissingInformation extends ExtractedRequirement {
   classification: "missing";
   evidence?: never;
 }
+export const decisionTypes = [
+  "feature",
+  "budget_confirmation",
+  "deadline_confirmation",
+  "responsibility_confirmation",
+  "single_choice",
+  "multiple_choice",
+  "budget",
+  "date",
+  "numeric",
+  "free_text",
+  "responsibility",
+] as const;
+export type DecisionType = (typeof decisionTypes)[number];
+export type DecisionState =
+  "confirmed" | "excluded" | "deferred" | "pending" | "needs_review";
 export interface ClarificationQuestion {
+  type?: DecisionType;
+  subject?: string;
+  requirementTemplate?: string;
+  checklistTemplate?: string;
   id: string;
   requirementId: string;
   prompt: string;
@@ -41,6 +66,11 @@ export interface ClarificationQuestion {
 }
 export interface ClarificationAnswer {
   questionId: string;
+  state?: DecisionState;
+  mode?: string;
+  statement?: string;
+  checklist?: string;
+  history?: { text: string; mode?: string }[];
   excluded?: boolean;
   pending?: boolean;
   text: string;

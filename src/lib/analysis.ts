@@ -1,3 +1,4 @@
+import { reviewedState } from "./decisions";
 import { examples } from "@/fixtures/examples";
 import type {
   AnalysisResult,
@@ -11,9 +12,10 @@ export const exampleRequests: ProjectRequest[] = examples.map(
 );
 
 export function output(result: AnalysisResult, done: string[]) {
-  const confirmed = result.requirements.filter(
+  const reviewed = reviewedState(result);
+  const confirmed = reviewed.requirements.filter(
     (item) =>
-      item.classification === "confirmed" && !item.rejected && !item.excluded,
+      item.classification === "confirmed" && !item.rejected && !item.excluded && !item.deferred,
   );
   const brief: ProjectBrief = {
     title: result.request.title,
@@ -39,5 +41,5 @@ export function output(result: AnalysisResult, done: string[]) {
       seen.add(key);
       return true;
     });
-  return { brief, checklist };
+  return { brief, checklist, reviewed };
 }

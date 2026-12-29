@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Download, Pencil, Quote, X } from "lucide-react";
 import { Button } from "./ui/button";
-import { Questionnaire, questionsFor } from "./questionnaire";
+import {
+  resolveAnswer,
+  questionsFor,
+  recordDecision,
+  restoreReview,
+  revalidateRestored,
+} from "@/lib/decisions";
+import { Questionnaire } from "./questionnaire";
 import {
   briefDocument,
   downloadBrief,
@@ -201,12 +208,13 @@ function loadReview(initial: AnalysisResult): SavedReview | null {
 
 export function Review({ initial, step, navigate, reset, notify }: Props) {
   const [saved] = useState<SavedReview | null>(() => loadReview(initial));
-  const [result, setResult] = useState<AnalysisResult>(
-    () =>
-      saved?.result ?? {
-        ...initial,
-        questions: questionsFor(initial),
-      },
+  const [stored, setResult] = useState<AnalysisResult>(() =>
+    saved
+      ? restoreReview(saved.result, saved.sourceRequirements)
+      : {
+          ...initial,
+          questions: questionsFor(initial),
+        },
   );
   const [selected, setSelected] = useState(saved?.selected ?? "");
   const [sourceRequirements, setSourceRequirements] = useState(
@@ -226,7 +234,14 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
     result: AnalysisResult;
     done: string[];
     source: ExtractedRequirement[];
-  } | null>(saved?.snapshot ?? null);
+  } | null>(() =>
+    saved?.snapshot
+      ? {
+          ...saved.snapshot,
+          result: restoreReview(saved.snapshot.result, saved.snapshot.source),
+        }
+      : null,
+  );
   const [manualCategory, setManualCategory] = useState(
     saved?.manualCategory ?? "scope",
   );
@@ -237,7 +252,7 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
         REVIEW_STORAGE_KEY,
         JSON.stringify({
           requestText: initial.request.text,
-          result,
+          result: stored,
           selected,
           sourceRequirements,
           draftVersion,
@@ -255,7 +270,7 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
     }
   }, [
     initial.request.text,
-    result,
+    stored,
     selected,
     sourceRequirements,
     draftVersion,
@@ -271,11 +286,12 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
     setEditing(false);
     setSnapshot(null);
   }
-  const questions = questionsFor(result);
+  const doc = briefDocument(stored, done);
+  const result = doc.reviewed;
+  const questions = result.questions;
   const excluded = new Set(
     result.requirements.filter((r) => r.excluded).map((r) => r.id),
   );
-  const doc = briefDocument(result, done);
   const active = result.requirements.filter((r) => !r.rejected);
   function update(id: string, patch: Partial<ExtractedRequirement>) {
     const item = result.requirements.find((r) => r.id === id);
@@ -299,22 +315,24 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
         prev.map((r) => (r.id === id ? { ...r, description } : r)),
       );
     }
-    setResult((prev) => ({
-      ...prev,
-      answers:
-        patch.classification === "confirmed"
-          ? prev.answers.filter(
-              (a) =>
-                !prev.questions.some(
-                  (q) => q.id === a.questionId && q.requirementId === id,
-                ),
-            )
-          : prev.answers,
-      requirements: prev.requirements.map((r) =>
-        r.id === id ? { ...r, ...patch } : r,
-      ),
-    }));
-    if (patch.description || patch.rejected || patch.deliverable === false)
+    setResult((prev) =>
+      revalidateRestored(prev, {
+        ...prev,
+        answers:
+          patch.classification === "confirmed"
+            ? prev.answers.filter(
+                (a) =>
+                  !prev.questions.some(
+                    (q) => q.id === a.questionId && q.requirementId === id,
+                  ),
+              )
+            : prev.answers,
+        requirements: prev.requirements.map((r) =>
+          r.id === id ? { ...r, ...patch } : r,
+        ),
+      }),
+    );
+    if (patch.description || patch.deliverable === false)
       setDone((prev) => prev.filter((v) => v !== id));
   }
   function reopen(item: ExtractedRequirement) {
@@ -323,6 +341,8 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
       ...item,
       description: baseline.description,
       excluded: false,
+      deferred: false,
+      pendingDescription: undefined,
       classification:
         baseline.classification === "missing" ? "missing" : "unclear",
       checklistWording: undefined,
@@ -335,9 +355,18 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
       const requirements = prev.requirements.map((r) =>
         r.id === item.id ? reopened : r,
       );
-      const answers = prev.answers.filter(
-        (a) => !related.some((q) => q.id === a.questionId),
-      );
+      const answers = prev.answers.map((answer) => {
+        const q = related.find((entry) => entry.id === answer.questionId);
+        return q
+          ? {
+              ...resolveAnswer(q, baseline, "pending", ""),
+              history: [
+                ...(answer.history ?? []),
+                { text: answer.text, mode: answer.mode },
+              ],
+            }
+          : answer;
+      });
       const next = { ...prev, requirements, answers };
       return {
         ...next,
@@ -363,81 +392,11 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
       notify("Clipboard access failed. Select the text to copy manually.");
     }
   }
-  function record(
-    q: ClarificationQuestion,
-    text: string,
-    exclude: boolean,
-    custom: boolean,
-  ) {
-    const requirement = sourceRequirements.find(
-      (r) => r.id === q.requirementId,
-    )!;
-    const pending =
-      !text ||
-      (custom &&
-        (text.includes("?") ||
-          (requirement.category === "budget" && !/\d/.test(text)) ||
-          /\b(?:maybe|might|possibly|later|pending|undecided|tbd|not decided|not sure|not yet|not now|unsure|possibly|depending|up to|unknown|depends|perhaps|approximately|around|if|unless|tentative|probably|shayad)\b/i.test(
-            text,
-          )));
-    setResult((prev) => {
-      const answers = prev.answers.filter((a) => a.questionId !== q.id);
-      if (text || pending)
-        answers.push({ questionId: q.id, text, excluded: exclude, pending });
-      const related = prev.questions.filter(
-        (entry) => entry.requirementId === q.requirementId,
-      );
-      const complete = related.every((entry) =>
-        answers.some((a) => a.questionId === entry.id && !a.pending),
-      );
-      const original = requirement;
-      const description = related
-        .map((entry) => {
-          const response = answers.find((a) => a.questionId === entry.id)?.text;
-          if (!response) return "";
-          if (
-            response.startsWith(entry.prompt) ||
-            response.startsWith("Excluded from scope · ") ||
-            response === original.description
-          )
-            return response;
-          if (related.length > 1) return entry.prompt + " — " + response;
-          if (original.conflict) return response;
-          const label =
-            original.classification === "missing"
-              ? original.description
-              : (sectionHeadings[original.category ?? ""] ?? "Client decision");
-          return label + " — " + response;
-        })
-        .join(" ");
-      return {
-        ...prev,
-        answers,
-        requirements: prev.requirements.map((r) =>
-          r.id !== q.requirementId
-            ? r
-            : {
-                ...r,
-                classification: complete
-                  ? "confirmed"
-                  : original.classification,
-                description: complete ? description : original.description,
-                generatedWording: undefined,
-                checklistWording: undefined,
-                excluded:
-                  complete &&
-                  related.some((entry) =>
-                    answers.some(
-                      (a) => a.questionId === entry.id && a.excluded,
-                    ),
-                  ),
-                deliverable: original.deliverable,
-              },
-        ),
-      };
-    });
-    setDone((prev) => prev.filter((id) => id !== q.requirementId));
-    notify(pending ? "Decision left open." : "Client response recorded.");
+  function record(q: ClarificationQuestion, text: string, mode: string) {
+    const source = sourceRequirements.find((r) => r.id === q.requirementId);
+    if (!source) return;
+    setResult((prev) => recordDecision(prev, q, source, mode, text));
+    notify("Client response recorded.");
   }
   function selectSource(id: string) {
     setSelected(id);
@@ -447,11 +406,16 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
     <>
       <div hidden={step !== 1} className="stage">
         {active.some(
-          (r) => r.classification === "confirmed" && !r.excluded,
+          (r) => r.classification === "confirmed" && !r.excluded && !r.deferred,
         ) && (
           <p className="analysis-summary">
             {active
-              .filter((r) => r.classification === "confirmed" && !r.excluded)
+              .filter(
+                (r) =>
+                  r.classification === "confirmed" &&
+                  !r.excluded &&
+                  !r.deferred,
+              )
               .map((r) => r.description)
               .join(" ")}
           </p>
@@ -462,8 +426,10 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
               <i className={"dot " + key} />
               <strong>
                 {
-                  active.filter((r) => r.classification === key && !r.excluded)
-                    .length
+                  active.filter(
+                    (r) =>
+                      r.classification === key && !r.excluded && !r.deferred,
+                  ).length
                 }
               </strong>
               <span>{name}</span>
@@ -477,7 +443,10 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
               "Confirmed requirements\n" +
                 active
                   .filter(
-                    (r) => r.classification === "confirmed" && !r.excluded,
+                    (r) =>
+                      r.classification === "confirmed" &&
+                      !r.excluded &&
+                      !r.deferred,
                   )
                   .map((r, i) => i + 1 + ". " + r.description)
                   .join("\n"),
@@ -486,6 +455,25 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
         >
           Copy confirmed requirements
         </Button>
+        {stored.requirements
+          .filter(
+            (r) =>
+              r.reviewNote ||
+              (!result.requirements.some((v) => v.id === r.id) &&
+                (r.generatedWording ||
+                  r.manual ||
+                  (r.checklistWording &&
+                    r.checklistWording !== sourceRequirements.find(source=>source.id===r.id)?.checklistWording &&
+                    !stored.answers.some(
+                      (a) => a.checklist === r.checklistWording,
+                    )))),
+          )
+          .map((r) => (
+            <p key={r.id}>
+              Manual wording needs review ·{" "}
+              {r.reviewNote || r.checklistWording || r.description}
+            </p>
+          ))}
         <div className="review-grid">
           <Source result={result} selected={selected} select={selectSource} />
           <section className="review-panel" aria-label="Requirements">
@@ -495,12 +483,14 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
                 <p>{description}</p>
                 {!result.requirements.some(
                   (r) =>
-                    r.classification === key && (!r.excluded || r.rejected),
+                    r.classification === key &&
+                    ((!r.excluded && !r.deferred) || r.rejected),
                 ) && <p className="empty">No items in this section.</p>}
                 {result.requirements
                   .filter(
                     (r) =>
-                      r.classification === key && (!r.excluded || r.rejected),
+                      r.classification === key &&
+                      ((!r.excluded && !r.deferred) || r.rejected),
                   )
                   .map((r) => (
                     <article
@@ -615,6 +605,16 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
                   ))}
               </section>
             ))}
+            {!!active.filter((r) => r.deferred).length && (
+              <section className="group">
+                <h2>Deferred features</h2>
+                {active
+                  .filter((r) => r.deferred)
+                  .map((r) => (
+                    <p key={r.id}>{r.description}</p>
+                  ))}
+              </section>
+            )}
             {!!(
               (result.exclusions?.length ?? 0) +
               active.filter((r) => r.excluded).length
@@ -672,7 +672,9 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
               aria-pressed={editing}
               onClick={() => {
                 setSnapshot(
-                  editing ? null : { result, done, source: sourceRequirements },
+                  editing
+                    ? null
+                    : { result: stored, done, source: sourceRequirements },
                 );
                 setEditing(!editing);
               }}
@@ -711,7 +713,7 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
               setExporting(true);
               try {
                 await downloadBrief(
-                  briefDocument(result, done, includePending),
+                  briefDocument(stored, done, includePending),
                 );
               } catch {
                 notify("PDF export failed. Please try again.");
@@ -745,14 +747,14 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
                 value={result.request.title}
                 onChange={(e) =>
                   setResult({
-                    ...result,
+                    ...stored,
                     request: { ...result.request, title: e.target.value },
                   })
                 }
                 onBlur={() => {
                   if (!result.request.title.trim())
                     setResult({
-                      ...result,
+                      ...stored,
                       request: {
                         ...result.request,
                         title: initial.request.title,
@@ -764,9 +766,10 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
           ) : (
             <h2>{doc.title}</h2>
           )}
-          {!active.some((r) => r.classification === "confirmed") && (
-            <p>No requirements confirmed yet.</p>
-          )}
+          {!active.some(
+            (r) =>
+              r.classification === "confirmed" && !r.excluded && !r.deferred,
+          ) && <p>No requirements confirmed yet.</p>}
           {doc.groups.map(([heading, rows]) => (
             <section
               key={heading}
@@ -993,6 +996,7 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
                         if (
                           deliverable &&
                           !prior.excluded &&
+                          !prior.deferred &&
                           prior.classification === "confirmed"
                         )
                           update(prior.id, { deliverable: true });

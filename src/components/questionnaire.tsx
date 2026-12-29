@@ -7,48 +7,6 @@ import type {
 import { QUESTIONNAIRE_STORAGE_KEY } from "@/lib/workspace-session";
 import { Button } from "./ui/button";
 
-export function questionsFor(result: AnalysisResult) {
-  const questions: ClarificationQuestion[] = [];
-  for (const q of result.questions) {
-    const r = result.requirements.find((item) => item.id === q.requirementId);
-    if (
-      r &&
-      !r.rejected &&
-      (r.classification !== "confirmed" ||
-        result.answers.some((a) => a.questionId === q.id))
-    )
-      questions.push(q);
-  }
-  for (const r of result.requirements) {
-    if (
-      !r.rejected &&
-      r.classification !== "confirmed" &&
-      !questions.some((q) => q.requirementId === r.id)
-    ) {
-      const budget = r.category === "budget";
-      const deadline = r.category === "deadline";
-      const inclusion =
-        r.classification === "unclear" &&
-        ["deliverable", "feature", "integration"].includes(r.category ?? "");
-      questions.push({
-        id: "review-" + r.id,
-        requirementId: r.id,
-        prompt: budget
-          ? "What budget and currency has the client approved?"
-          : deadline
-            ? "What date has the client confirmed for “" + r.description + "”?"
-            : inclusion
-              ? "Should the project include “" + r.description + "”?"
-              : "What has the client decided about “" + r.description + "”?",
-        priority: budget || deadline || inclusion ? "high" : "medium",
-        reason: r.reason ?? r.impact,
-      });
-    }
-  }
-  const rank = { high: 0, medium: 1, low: 2 };
-  return questions.sort((a, b) => rank[a.priority] - rank[b.priority]);
-}
-
 const currencies = [
   ["USD", "Dollars ($)"],
   ["INR", "INR (₹)"],
@@ -76,12 +34,7 @@ interface Props {
   questions: ClarificationQuestion[];
   current: string;
   select: (id: string) => void;
-  record: (
-    q: ClarificationQuestion,
-    text: string,
-    exclude: boolean,
-    custom: boolean,
-  ) => void;
+  record: (q: ClarificationQuestion, text: string, mode: string) => void;
   excluded: Set<string>;
   proceed: () => void;
   copy: (text: string) => void;
@@ -108,10 +61,7 @@ export function Questionnaire({
   const [openCurrencyFor, setOpenCurrencyFor] = useState<string | null>(null);
   useEffect(() => {
     try {
-      sessionStorage.setItem(
-        QUESTIONNAIRE_STORAGE_KEY,
-        JSON.stringify(drafts),
-      );
+      sessionStorage.setItem(QUESTIONNAIRE_STORAGE_KEY, JSON.stringify(drafts));
     } catch {
       // Storage can be unavailable in private or restricted contexts.
     }
@@ -132,77 +82,56 @@ export function Questionnaire({
     mode: answer
       ? answer.pending && !answer.text
         ? "pending"
-        : "custom"
+        : (answer.mode ?? "custom")
       : "",
     value: answer?.text ?? "",
   };
   function change(mode: string, value: string, currency = draft.currency) {
     setDrafts((prev) => ({ ...prev, [draftKey]: { mode, value, currency } }));
   }
-  const binary = /^(?:do|does|is|are|should|can|will|would|must|could)\b/i.test(
-    q?.prompt ?? "",
-  );
-  const date =
-    !binary &&
-    /\b(?:what date|calendar date|when|which date|by what date)\b/i.test(
-      q?.prompt ?? "",
-    );
-  const money = !binary && r?.category === "budget";
-  const source = original.find((item) => item.id === r?.id);
-  const subject = source?.description ?? "";
-  const inclusion =
-    binary &&
-    source?.classification === "unclear" &&
-    ["deliverable", "feature", "integration"].includes(source.category ?? "") &&
-    /^(should|do|does|is|are|will|would)\b/i.test(q.prompt) &&
-    /\b(include|included|want|need(?:ed)?|require(?:d)?|support|able to|offer)\b/i.test(
-      q.prompt,
-    ) &&
-    !/\b(not|without|exclude|or)\b/i.test(q.prompt);
-  const choices: [string, string][] = binary
+  const type = q?.type;
+  const inclusion = type === "feature";
+  const binary = inclusion || type?.endsWith("_confirmation");
+  const date = type === "date";
+  const money = type === "budget";
+  const subject =
+    original.find((item) => item.id === r?.id)?.description ?? q?.subject;
+  const choices = binary
     ? [
         ["yes", inclusion ? "Include in scope · " + subject : "Yes"],
         ["no", inclusion ? "Exclude from scope · " + subject : "No"],
+        ...(inclusion ? [["later", "Decide later"]] : []),
       ]
-    : r?.category === "responsibility" && /^who\b/i.test(q?.prompt ?? "")
-      ? [
-          ["Client team", "Client team"],
-          ["Project team", "Project team"],
-          ["Shared responsibility", "Shared responsibility"],
-        ]
-      : /flexib/i.test(q?.prompt ?? "")
-        ? [
-            ["Fixed deadline", "Fixed deadline"],
-            ["Flexible deadline", "Flexible deadline"],
-          ]
-        : [];
-  const options =
-    r?.conflict && r.references?.length
-      ? r.references.map((e) => [e.quote, e.quote])
+    : type === "responsibility"
+      ? ["Client team", "Project team", "Shared responsibility"].map((v) => [
+          v,
+          v,
+        ])
+      : [];
+  const options = r?.conflict
+    ? (r.references ?? []).map((e) => [e.quote, e.quote])
+    : type === "multiple_choice"
+      ? []
       : !binary && q?.options?.length
         ? q.options.map((v) => [v, v])
         : choices;
-  function responseText() {
-    if (draft.mode === "pending") return "";
-    if (draft.mode === "amount")
-      return draft.value + " " + (draft.currency ?? "").trim();
-    const mode =
-      draft.mode === "custom" &&
-      inclusion &&
-      /^(yes|no)[.!]?$/i.test(draft.value.trim())
-        ? draft.value.trim().toLowerCase().replace(/[.!]/g, "")
-        : draft.mode;
-    if (mode !== "yes" && mode !== "no") return draft.value.trim();
-    if (inclusion)
-      return mode === "yes" ? subject : "Excluded from scope · " + subject;
-    return q.prompt + " — " + (draft.mode === "yes" ? "Yes." : "No.");
-  }
-  const response = responseText();
+  const response =
+    draft.mode === "pending"
+      ? ""
+      : draft.mode === "amount"
+        ? draft.value + " " + (draft.currency ?? "")
+        : draft.value.trim();
   const saved = Boolean(
     answer &&
-      (draft.mode === "pending"
-        ? answer.pending && !answer.text
-        : answer.text === response),
+    (draft.mode === "pending"
+      ? answer.pending && !answer.text
+      : answer.text === response &&
+        answer.mode === draft.mode &&
+        !(
+          answer.pending &&
+          answer.statement &&
+          answer.state === "needs_review"
+        )),
   );
   const next = () =>
     index < questions.length - 1 ? select(questions[index + 1].id) : proceed();
@@ -271,18 +200,7 @@ export function Questionnaire({
           onSubmit={(e) => {
             e.preventDefault();
             if (response || draft.mode === "pending")
-              record(
-                q,
-                response,
-                (inclusion &&
-                  (response.startsWith("Excluded from scope · ") ||
-                    (draft.mode === "custom" &&
-                      /^(?:no\b|exclude\b|not required\b|do not include\b)/i.test(
-                        response,
-                      )))) ||
-                  Boolean(r.negativeOptions?.includes(response)),
-                draft.mode === "custom",
-              );
+              record(q, response, draft.mode);
           }}
         >
           <div className="toolbar">
@@ -308,8 +226,34 @@ export function Questionnaire({
           ))}
           <fieldset>
             <legend>Client response</legend>
+            {type === "multiple_choice" &&
+              q.options?.map((option) => {
+                const selected =
+                  draft.mode === "multiple_choice"
+                    ? draft.value.split("\n")
+                    : [];
+                return (
+                  <label className="answer-option" key={option}>
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(option)}
+                      onChange={(e) =>
+                        change(
+                          "multiple_choice",
+                          (e.target.checked
+                            ? [...selected, option]
+                            : selected.filter((v) => v !== option)
+                          ).join("\n"),
+                        )
+                      }
+                    />
+                    {option}
+                  </label>
+                );
+              })}
             {[
               ...options,
+              ...(type === "numeric" ? [["numeric", "Enter a number"]] : []),
               ["pending", "Decision pending"],
               ...(date ? [["date", "Enter a date"]] : []),
               ...(money ? [["amount", "Enter amount and currency"]] : []),
@@ -323,24 +267,31 @@ export function Questionnaire({
                   onChange={() =>
                     change(
                       mode,
-                      ["custom", "amount", "date"].includes(mode) ? "" : mode,
+                      ["custom", "amount", "date", "numeric"].includes(mode)
+                        ? ""
+                        : mode,
                     )
                   }
                 />
+                {inclusion && (mode === "yes" || mode === "no") && (
+                  <span aria-hidden="true">
+                    {mode === "yes" ? "Yes, " : "No, "}
+                  </span>
+                )}
                 {label}
               </label>
             ))}
           </fieldset>
-          {["custom", "amount", "date"].includes(draft.mode) && (
+          {["custom", "amount", "date", "numeric"].includes(draft.mode) && (
             <div className="answer-field">
               <label htmlFor="client-value">Client’s answer</label>
-              {draft.mode === "date" ? (
+              {draft.mode === "date" || draft.mode === "numeric" ? (
                 <input
                   id="client-value"
-                  type="date"
+                  type={draft.mode === "date" ? "date" : "number"}
                   required
                   value={draft.value}
-                  onChange={(e) => change("date", e.target.value)}
+                  onChange={(e) => change(draft.mode, e.target.value)}
                 />
               ) : draft.mode === "amount" ? (
                 <>
@@ -430,13 +381,23 @@ export function Questionnaire({
             </Button>
           </div>
           {answer && (
-            <p className="recorded">
+            <div className="recorded">
               Recorded · {answer.text || "Decision pending"}
-            </p>
+              {answer.state === "needs_review" && " · Needs review"}
+              {!!answer.history?.length && (
+                <details>
+                  <summary>Response history</summary>
+                  {answer.history.map((a, i) => (
+                    <p key={i}>{a.text || "Decision pending"}</p>
+                  ))}
+                </details>
+              )}
+            </div>
           )}
           {answer &&
             r.classification === "confirmed" &&
-            !excluded.has(r.id) && (
+            !excluded.has(r.id) &&
+            !r.deferred && (
               <label className="checkrow">
                 <input
                   type="checkbox"
