@@ -91,7 +91,7 @@ const CSS = `
 .ps-art .ps-z{stroke-width:.75}
 .ps-art .ps-w,.ps-art .ps-h,.ps-art .ps-o{stroke:none;opacity:0}
 .ps-art .ps-d{stroke-width:.75;stroke-dasharray:1.5 3.5;opacity:0}
-.ps-art .ps-t{stroke:none;font:400 12px/1.2 "DM Mono",ui-monospace,monospace;letter-spacing:.02em;opacity:0}
+.ps-art .ps-t{stroke:none;font:400 13px/1.2 "DM Mono",ui-monospace,monospace;letter-spacing:.02em;opacity:0}
 .ps-art:is([data-s=on],[data-s=out]) .ps-l{animation:ps-draw calc(1.1s / var(--ps-k)) var(--ps-ease) calc(var(--g) * 55ms / var(--ps-k)) forwards}
 .ps-art:is([data-s=on],[data-s=out]) .ps-z{animation:ps-draw calc(.9s / var(--ps-k)) var(--ps-ease) forwards}
 .ps-art:is([data-s=on],[data-s=out]) :is(.ps-w){animation:ps-fade calc(.3s / var(--ps-k)) ease calc(var(--g) * 55ms / var(--ps-k)) forwards}

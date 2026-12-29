@@ -58,10 +58,8 @@ test("responsive landing, mobile navigation and interactive preview", async ({
   await expect(page.locator('#how article[aria-hidden="false"]')).toContainText(
     "Prototype in code",
   );
-  await page.getByRole("link", { name: "Try an example" }).click();
-  await expect(page.getByLabel("Original request")).toHaveValue(
-    examples[0].request.text,
-  );
+  await page.getByRole("link", { name: "Launch Brief Engine" }).click();
+  await expect(page.getByLabel("Original request")).toHaveValue("");
 });
 
 for (const [index, fixture] of examples.entries()) {

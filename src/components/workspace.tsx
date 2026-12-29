@@ -54,15 +54,6 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
     const timer = window.setTimeout(() => setNotice(""), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  useEffect(() => {
-    if (!dirty) return;
-    const leave = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", leave);
-    return () => window.removeEventListener("beforeunload", leave);
-  }, [dirty]);
   useEffect(() => () => activeRequest.current?.abort(), []);
   function stopAnalysis() {
     activeRequest.current?.abort();

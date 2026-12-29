@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  ArrowRight,
   ArrowUpRight,
   Check,
   CheckCheck,
@@ -219,7 +218,7 @@ export default function Landing() {
           <div>
             <div className="eyebrow">
               <b />
-              Project requirement analysis
+              AI-powered brief intelligence
             </div>
             <h1>
               Turn vague requests into <em>clear project briefs.</em>
@@ -229,12 +228,7 @@ export default function Landing() {
               details and ask better client questions before development begins.
             </p>
             <div className="actions">
-              <OpenLink>Analyse a request</OpenLink>
-              <Button asChild variant="outline">
-                <WorkspaceLink href="/workspace?example=bakery">
-                  Try an example <ArrowRight size={15} />
-                </WorkspaceLink>
-              </Button>
+              <OpenLink>Launch Brief Engine</OpenLink>
             </div>
           </div>
           <ReviewSheet />

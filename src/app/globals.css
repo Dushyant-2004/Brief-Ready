@@ -33,7 +33,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font:
-    15px/1.55 var(--font-geist-sans),
+    16px/1.55 var(--font-geist-sans),
     Arial,
     sans-serif;
 }
@@ -121,7 +121,7 @@ button {
 }
 .brand {
   gap: 8px;
-  font-size: 25px;
+  font-size: 27px;
   font-weight: 660;
   letter-spacing: -1.6px;
 }
@@ -138,7 +138,7 @@ button {
 .textlink,
 .compact button,
 .counter button {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 550;
 }
 .links a:hover,
@@ -154,7 +154,7 @@ button {
   min-height: 42px;
   padding: 9px 17px;
   border-radius: 4px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 540;
   transition:
     background 0.15s,
@@ -209,7 +209,7 @@ button {
 .sheet-head small,
 .status,
 .legend {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.105em;
   font-weight: 620;
   text-transform: uppercase;
@@ -249,7 +249,7 @@ h2 {
   text-wrap: balance;
 }
 h1 {
-  font-size: clamp(58px, 5.7vw, 87px);
+  font-size: clamp(63px, 6.16vw, 94px);
   margin: 23px 0 20px;
 }
 h1 em,
@@ -264,7 +264,7 @@ h2 em {
   max-width: 52ch;
 }
 .lede {
-  font-size: clamp(16px, 1.22vw, 19px);
+  font-size: clamp(17px, 1.32vw, 21px);
   line-height: 1.65;
 }
 .actions {
@@ -292,7 +292,7 @@ h2 em {
 .drawing-foot {
   color: #605f54;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 11px;
 }
 .drawing-label {
   justify-content: start;
@@ -333,7 +333,7 @@ h2 em {
   font-weight: 580;
 }
 .sheet-head small {
-  font-size: 9px;
+  font-size: 10px;
   color: var(--muted);
 }
 .sheet-body {
@@ -343,7 +343,7 @@ h2 em {
   color: var(--muted);
 }
 .quotation {
-  font-size: clamp(23px, 2vw, 31px);
+  font-size: clamp(25px, 2.16vw, 33px);
   line-height: 1.43;
   margin: 12px 0 20px;
   letter-spacing: -0.025em;
@@ -375,7 +375,7 @@ h2 em {
   flex-wrap: wrap;
   letter-spacing: 0.01em;
   text-transform: capitalize;
-  font-size: 11px;
+  font-size: 12px;
 }
 .legend span {
   display: inline-flex;
@@ -396,12 +396,12 @@ h2 em {
   min-height: 64px;
 }
 .annotation p {
-  font-size: 13px;
+  font-size: 14px;
   margin-top: 5px;
 }
 .status {
   padding: 3px 6px;
-  font-size: 9px;
+  font-size: 10px;
 }
 .dark {
   background: var(--dark);
@@ -416,7 +416,7 @@ h2 em {
   color: #e59368;
 }
 h2 {
-  font-size: clamp(42px, 4vw, 66px);
+  font-size: clamp(45px, 4.32vw, 71px);
   margin: 18px 0 23px;
 }
 .spread > div > p {
@@ -438,7 +438,7 @@ h2 {
 }
 .extract-head {
   gap: 10px;
-  font-size: 20px;
+  font-size: 22px;
   font-family: var(--serif);
   margin-bottom: 20px;
 }
@@ -454,7 +454,7 @@ h2 {
   margin-top: 8px;
 }
 .extract .small {
-  font-size: 14px;
+  font-size: 15px;
   color: #cecec5;
 }
 hr {
@@ -471,7 +471,7 @@ hr {
   border-left: 3px solid #bb6c45;
 }
 .sample blockquote {
-  font-size: 28px;
+  font-size: 30px;
   margin: 12px 0;
   line-height: 1.22;
 }
@@ -487,7 +487,7 @@ hr {
   order: 2;
 }
 .feature-row h3 {
-  font-size: 34px;
+  font-size: 37px;
   letter-spacing: -0.035em;
   margin: 13px 0 4px;
 }
@@ -512,7 +512,7 @@ hr {
 .ps-root h2 {
   margin: 0;
   font-family: inherit;
-  font-size: clamp(28px, 1.5vw + 22px, 40px);
+  font-size: clamp(30px, 1.62vw + 24px, 43px);
   font-weight: 400;
   letter-spacing: -0.015em;
   line-height: 1.15;
@@ -547,7 +547,7 @@ footer .navbar {
 footer .navbar > span,
 footer .navbar > a:last-child,
 footer .navbar > .replay-intro {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 footer .navbar > .replay-intro {
@@ -575,7 +575,7 @@ footer .navbar > a:last-child {
   padding-block: 48px 70px;
 }
 .work h1 {
-  font-size: clamp(44px, 4.5vw, 70px);
+  font-size: clamp(48px, 4.86vw, 76px);
   margin: 15px 0 6px;
 }
 .work-heading {
@@ -609,7 +609,7 @@ footer .navbar > a:last-child {
 .editor-tools label,
 .mini-form label,
 .question > label:first-of-type {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 550;
 }
 select,
@@ -633,7 +633,7 @@ textarea {
 .editor-body > textarea {
   min-height: 185px;
   padding: 17px;
-  font-size: 17px;
+  font-size: 18px;
 }
 .counter,
 .editor-bottom small,
@@ -641,7 +641,7 @@ textarea {
 .source-note,
 .group > p {
   color: var(--muted);
-  font-size: 14px;
+  font-size: 15px;
 }
 .counter {
   margin-top: 7px;
@@ -677,7 +677,7 @@ textarea {
   top: 94px;
 }
 .source blockquote {
-  font-size: 27px;
+  font-size: 29px;
   line-height: 1.4;
   padding: 22px;
 }
@@ -698,7 +698,7 @@ textarea {
 .tabs button {
   padding: 13px 9px;
   border-bottom: 2px solid transparent;
-  font-size: 14px;
+  font-size: 15px;
 }
 .tabs [aria-pressed="true"] {
   border-color: var(--accent);
@@ -709,7 +709,7 @@ textarea {
 }
 .group > h3 {
   gap: 8px;
-  font-size: 28px;
+  font-size: 30px;
   line-height: 1.2;
   margin-bottom: 14px;
 }
@@ -741,7 +741,7 @@ textarea {
 }
 .compact button,
 .output-line .textlink {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 .mini-form {
@@ -821,7 +821,7 @@ textarea {
     margin-inline: auto;
   }
   .quotation {
-    font-size: 27px;
+    font-size: 29px;
   }
   .feature-row.reverse > div:first-child {
     order: 0;
@@ -869,7 +869,7 @@ textarea {
     width: 92%;
   }
   .brand {
-    font-size: 21px;
+    font-size: 23px;
     gap: 5px;
   }
   .brand svg {
@@ -879,7 +879,7 @@ textarea {
     gap: 5px;
   }
   .navbar .btn {
-    font-size: 12px;
+    font-size: 13px;
     padding: 7px 10px;
     min-height: 38px;
   }
@@ -887,7 +887,7 @@ textarea {
     width: 20px;
   }
   .hero h1 {
-    font-size: clamp(46px, 11vw, 56px);
+    font-size: clamp(50px, 11.88vw, 60px);
   }
   .hero {
     padding-block: 38px;
@@ -913,10 +913,10 @@ textarea {
     padding: 15px;
   }
   .quotation {
-    font-size: 24px;
+    font-size: 26px;
   }
   .drawing-foot {
-    font-size: 9px;
+    font-size: 10px;
   }
   .legend {
     gap: 9px;
@@ -928,7 +928,7 @@ textarea {
     padding: 0 4px;
   }
   .tabs button {
-    font-size: 12px;
+    font-size: 13px;
     padding: 12px 6px;
   }
   .editor-bottom {
@@ -938,7 +938,7 @@ textarea {
     padding: 6px;
   }
   .work h1 {
-    font-size: 45px;
+    font-size: 49px;
   }
   footer .navbar > span {
     margin-left: auto;
@@ -971,7 +971,7 @@ textarea {
   .mobile-quote {
     display: block;
     color: var(--muted);
-    font-size: 13px;
+    font-size: 14px;
     margin-top: 4px;
   }
   .tabs {

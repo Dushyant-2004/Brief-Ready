@@ -606,7 +606,7 @@ export default function GlyphMoundVoiceInput({
             left: 18,
             top: 15,
             right: 92,
-            fontSize: 15,
+            fontSize: 16,
             lineHeight: "19.5px",
             fontFamily: "var(--serif)",
             fontWeight: 430,
@@ -656,7 +656,7 @@ export default function GlyphMoundVoiceInput({
           className={`absolute flex items-center gap-[5px] text-muted-foreground transition-opacity duration-300 motion-reduce:transition-none ${
             live ? "opacity-100" : "opacity-0"
           }`}
-          style={{ right: 19, top: 15, height: 19.5, fontSize: 11, fontVariantNumeric: "tabular-nums" }}
+          style={{ right: 19, top: 15, height: 19.5, fontSize: 12, fontVariantNumeric: "tabular-nums" }}
           aria-hidden={!live}
         >
           <span
