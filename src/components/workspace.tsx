@@ -256,7 +256,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
             <Brand />
           </Link>
           <span className="workspace-label">Workspace</span>
-          <Button variant="outline" onClick={() => replace("")}>
+          <Button variant="outline" onClick={() => setStartingNewAnalysis(true)}>
             <Plus size={16} />
             New analysis
           </Button>
@@ -436,7 +436,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
           <div className="new-analysis-overlay" role="dialog" aria-modal="true">
             <div className="new-analysis-window" role="status" aria-live="polite">
               <LoaderCircle className="spin" size={18} />
-              <span>Starting new Analysis.....</span>
+              <span>Starting New Analysis...</span>
             </div>
           </div>
         )}

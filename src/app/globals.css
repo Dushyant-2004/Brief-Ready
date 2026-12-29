@@ -119,6 +119,19 @@ button {
   min-height: 72px;
   gap: 24px;
 }
+.navbar.landing-nav {
+  width: min(1440px, 96%);
+  min-height: clamp(70px, 9vw, 80px);
+}
+.landing-nav .brand {
+  font-size: clamp(25px, 3vw, 31px);
+}
+.landing-nav .links a {
+  font-size: 18px;
+}
+.navbar.landing-nav .btn {
+  font-size: clamp(14px, 2vw, 17px);
+}
 .brand {
   gap: 8px;
   font-size: 27px;

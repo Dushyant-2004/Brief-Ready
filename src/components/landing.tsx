@@ -246,7 +246,7 @@ export default function Landing() {
   return (
     <>
       <header className="site-head">
-        <div className="wrap navbar">
+        <div className="wrap navbar landing-nav">
           <Link href="/" aria-label="BriefReady home">
             <Brand />
           </Link>
