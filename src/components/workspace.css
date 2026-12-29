@@ -477,8 +477,71 @@ html:has(.journey) {
 
 .amount-fields {
   display: flex;
-  gap: 10px;
+  margin: 6px 0 14px;
+  border: 1px solid #c9c5ba;
+  border-radius: 6px;
+  background: white;
+  overflow: hidden;
 }
-.amount-fields input {
+.amount-fields:focus-within {
+  outline: 2px solid #a53f18;
+  outline-offset: 4px;
+}
+.amount-fields input,
+.currency-trigger {
   width: 50%;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.currency-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-right: 1px solid #c9c5ba;
+  text-align: left;
+}
+.currency-trigger span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.amount-fields input:focus-visible,
+.currency-trigger:focus-visible {
+  outline: none;
+}
+.currency-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  margin: 6px 0 14px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid #c9c5ba;
+  border-radius: 6px;
+  background: white;
+}
+.currency-menu button {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+}
+.currency-menu button:hover {
+  background: #f5f1ea;
+}
+.currency-menu button[aria-selected="true"] {
+  color: #a53f18;
+  font-weight: 600;
+}
+.currency-menu button:focus-visible {
+  outline: 2px solid #a53f18;
+  outline-offset: -2px;
 }

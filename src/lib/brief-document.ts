@@ -66,6 +66,7 @@ export function briefDocument(
             (q) => q.id === a.questionId && q.requirementId === item.id,
           ),
         )
+        .filter((a) => a.text)
         .map((a) => a.text);
       add("Pending Client Decisions", {
         id: item.id,

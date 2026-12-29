@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -15,6 +20,10 @@ import { Button } from "./ui/button";
 import { Review } from "./review";
 import { exampleRequests } from "@/lib/analysis";
 import { analysisResultSchema } from "@/server/ai/analysis-schema";
+import {
+  WORKSPACE_STORAGE_KEY,
+  clearStoredWorkspace,
+} from "@/lib/workspace-session";
 import type { AnalysisResult } from "@/lib/models";
 
 import "./workspace.css";
@@ -26,20 +35,91 @@ const steps = [
   "Final Brief",
 ];
 const MAX_REQUEST_LENGTH = 10_000;
+type StoredWorkspace = {
+  text: string;
+  result: AnalysisResult | null;
+  step: number;
+  furthest: number;
+};
+
+function loadWorkspace(): StoredWorkspace | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = JSON.parse(
+      sessionStorage.getItem(WORKSPACE_STORAGE_KEY) ?? "null",
+    ) as {
+      text?: unknown;
+      result?: unknown;
+      step?: unknown;
+      furthest?: unknown;
+    } | null;
+    if (!saved || typeof saved !== "object") return null;
+    const text = typeof saved.text === "string" ? saved.text : "";
+    const result =
+      saved.result &&
+      typeof saved.result === "object" &&
+      "request" in saved.result &&
+      Array.isArray((saved.result as { requirements?: unknown }).requirements)
+        ? (saved.result as AnalysisResult)
+        : null;
+    if (!result)
+      return text ? { text, result: null, step: 0, furthest: 0 } : null;
+    const step =
+      typeof saved.step === "number" && Number.isInteger(saved.step)
+        ? Math.min(3, Math.max(0, saved.step))
+        : 1;
+    const furthest =
+      typeof saved.furthest === "number" && Number.isInteger(saved.furthest)
+        ? Math.min(3, Math.max(step, saved.furthest))
+        : step;
+    return { text, result, step, furthest };
+  } catch {
+    return null;
+  }
+}
+
+const subscribeHydration = () => () => {};
+const getClientHydration = () => true;
+const getServerHydration = () => false;
 
 export default function Workspace({ exampleId }: { exampleId?: string }) {
+  const [saved] = useState(loadWorkspace);
   const [text, setText] = useState(
-    exampleRequests.find((r) => r.id === exampleId)?.text ?? "",
+    () =>
+      saved?.text ??
+      exampleRequests.find((r) => r.id === exampleId)?.text ??
+      "",
   );
-  const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [result, setResult] = useState<AnalysisResult | null>(
+    () => saved?.result ?? null,
+  );
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const editor = useRef<HTMLTextAreaElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
-  const [step, setStep] = useState(0);
-  const [furthest, setFurthest] = useState(0);
+  const [step, setStep] = useState(() => saved?.step ?? 0);
+  const [furthest, setFurthest] = useState(() => saved?.furthest ?? 0);
+  const hydrated = useSyncExternalStore(
+    subscribeHydration,
+    getClientHydration,
+    getServerHydration,
+  );
   const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (!text && !result && step === 0 && furthest === 0)
+        sessionStorage.removeItem(WORKSPACE_STORAGE_KEY);
+      else
+        sessionStorage.setItem(
+          WORKSPACE_STORAGE_KEY,
+          JSON.stringify({ text, result, step, furthest }),
+        );
+    } catch {
+      // Storage can be unavailable in private or restricted contexts.
+    }
+  }, [hydrated, text, result, step, furthest]);
   function navigate(next: number) {
     setStep(next);
     setFurthest((previous) => Math.max(previous, next));
@@ -69,6 +149,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
     )
       return;
     stopAnalysis();
+    clearStoredWorkspace();
     setText(next);
     setResult(null);
     setStep(0);
@@ -134,6 +215,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
       }
     }
   }
+  if (!hydrated) return null;
   return (
     <>
       <header className="site-head">

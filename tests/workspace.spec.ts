@@ -179,6 +179,58 @@ for (const [index, fixture] of examples.entries()) {
   });
 }
 
+test("workspace progress survives reload until a new analysis starts", async ({
+  page,
+}) => {
+  await page.goto("/workspace?example=bakery");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Analyse request").click();
+  await button("Continue to Client Questions →").click();
+  await page.getByLabel("Decision pending").check();
+  await button("Record Client Response").click();
+  await expect(page.locator(".recorded")).toContainText(
+    "Recorded · Decision pending",
+  );
+  await button("Next").click();
+  await page.getByLabel("Enter a custom response").check();
+  await page
+    .getByLabel("Client’s answer")
+    .fill("Draft answer survives a refresh");
+  await page.reload();
+  await expect(page.getByLabel("Client’s answer")).toHaveValue(
+    "Draft answer survives a refresh",
+  );
+  await button("Previous").click();
+  await expect(page.locator(".recorded")).toContainText(
+    "Recorded · Decision pending",
+  );
+  await expect(page.getByLabel("Decision pending")).toBeChecked();
+  await button("Next").click();
+  await page.reload();
+  await expect(page.getByLabel("Client’s answer")).toHaveValue(
+    "Draft answer survives a refresh",
+  );
+  await button("Continue to Final Brief →").click();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Final project brief" }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await button("Start New Analysis").click();
+  await expect(page.getByLabel("Original request")).toHaveValue("");
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "What does your client need?" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Review the analysis" }),
+  ).toBeHidden();
+  const keys = await page.evaluate(() => Object.keys(sessionStorage));
+  expect(keys).not.toContain("briefready.review.v1");
+  expect(keys).not.toContain("briefready.questionnaire.v1");
+});
+
 test("reject, restore, confirm and revise a requirement", async ({ page }) => {
   await page.goto("/workspace?example=bakery");
   await page.getByRole("button", { name: "Analyse request" }).click();
@@ -307,6 +359,16 @@ test("client decisions stay linked across partial answers and multi-page export"
   await page.getByLabel("Decision pending").check();
   await button("Record Client Response").click();
   await expect(page.getByText("1 answered · 1 pending")).toBeVisible();
+  await expect(page.locator(".recorded")).toContainText(
+    "Recorded · Decision pending",
+  );
+  await expect(button("Record Client Response")).toBeDisabled();
+  await button("Previous").click();
+  await button("Next").click();
+  await expect(page.getByLabel("Decision pending")).toBeChecked();
+  await expect(page.locator(".recorded")).toContainText(
+    "Recorded · Decision pending",
+  );
 });
 
 test("editing during analysis cancels stale results and permits retry", async ({
@@ -402,7 +464,8 @@ test("records dated and monetary decisions and preserves edits on the way back",
   await button("Continue to Client Questions →").click();
   await page.getByLabel("Enter amount and currency").check();
   await page.getByLabel("Budget amount").fill("15000");
-  await page.getByLabel("Currency", { exact: true }).fill("INR");
+  await page.getByLabel("Currency", { exact: true }).click();
+  await page.getByRole("option", { name: "INR (₹)" }).click();
   await button("Record Client Response").click();
   await button("Next").click();
   await page.getByLabel("Enter a date").check();

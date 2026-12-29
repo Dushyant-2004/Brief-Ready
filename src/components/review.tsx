@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ChevronDown, Download, Pencil, Quote, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Questionnaire, questionsFor } from "./questionnaire";
@@ -9,6 +9,7 @@ import {
   downloadBrief,
   sectionHeadings,
 } from "@/lib/brief-document";
+import { REVIEW_STORAGE_KEY } from "@/lib/workspace-session";
 import type {
   AnalysisResult,
   ClarificationQuestion,
@@ -159,28 +160,113 @@ interface Props {
   notify: (message: string) => void;
 }
 
+type SavedReview = {
+  requestText: string;
+  result: AnalysisResult;
+  selected: string;
+  sourceRequirements: ExtractedRequirement[];
+  draftVersion: Record<string, number>;
+  current: string;
+  done: string[];
+  editing: boolean;
+  includePending: boolean;
+  snapshot: {
+    result: AnalysisResult;
+    done: string[];
+    source: ExtractedRequirement[];
+  } | null;
+  manualCategory: string;
+  manualText: string;
+};
+
+function loadReview(initial: AnalysisResult): SavedReview | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = JSON.parse(
+      sessionStorage.getItem(REVIEW_STORAGE_KEY) ?? "null",
+    ) as Partial<SavedReview> | null;
+    if (!saved || saved.requestText !== initial.request.text) return null;
+    if (
+      !saved.result ||
+      !Array.isArray(saved.result.requirements) ||
+      !Array.isArray(saved.sourceRequirements) ||
+      !Array.isArray(saved.done)
+    )
+      return null;
+    return saved as SavedReview;
+  } catch {
+    return null;
+  }
+}
+
 export function Review({ initial, step, navigate, reset, notify }: Props) {
-  const [result, setResult] = useState<AnalysisResult>(() => ({
-    ...initial,
-    questions: questionsFor(initial),
-  }));
-  const [selected, setSelected] = useState("");
-  const [sourceRequirements, setSourceRequirements] = useState(
-    initial.requirements,
+  const [saved] = useState<SavedReview | null>(() => loadReview(initial));
+  const [result, setResult] = useState<AnalysisResult>(
+    () =>
+      saved?.result ?? {
+        ...initial,
+        questions: questionsFor(initial),
+      },
   );
-  const [draftVersion, setDraftVersion] = useState<Record<string, number>>({});
-  const [current, setCurrent] = useState("");
-  const [done, setDone] = useState<string[]>([]);
-  const [editing, setEditing] = useState(false);
+  const [selected, setSelected] = useState(saved?.selected ?? "");
+  const [sourceRequirements, setSourceRequirements] = useState(
+    saved?.sourceRequirements ?? initial.requirements,
+  );
+  const [draftVersion, setDraftVersion] = useState<Record<string, number>>(
+    saved?.draftVersion ?? {},
+  );
+  const [current, setCurrent] = useState(saved?.current ?? "");
+  const [done, setDone] = useState<string[]>(saved?.done ?? []);
+  const [editing, setEditing] = useState(saved?.editing ?? false);
   const [exporting, setExporting] = useState(false);
-  const [includePending, setIncludePending] = useState(true);
+  const [includePending, setIncludePending] = useState(
+    saved?.includePending ?? true,
+  );
   const [snapshot, setSnapshot] = useState<{
     result: AnalysisResult;
     done: string[];
     source: ExtractedRequirement[];
-  } | null>(null);
-  const [manualCategory, setManualCategory] = useState("scope");
-  const [manualText, setManualText] = useState("");
+  } | null>(saved?.snapshot ?? null);
+  const [manualCategory, setManualCategory] = useState(
+    saved?.manualCategory ?? "scope",
+  );
+  const [manualText, setManualText] = useState(saved?.manualText ?? "");
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        REVIEW_STORAGE_KEY,
+        JSON.stringify({
+          requestText: initial.request.text,
+          result,
+          selected,
+          sourceRequirements,
+          draftVersion,
+          current,
+          done,
+          editing,
+          includePending,
+          snapshot,
+          manualCategory,
+          manualText,
+        } satisfies SavedReview),
+      );
+    } catch {
+      // Storage can be unavailable in private or restricted contexts.
+    }
+  }, [
+    initial.request.text,
+    result,
+    selected,
+    sourceRequirements,
+    draftVersion,
+    current,
+    done,
+    editing,
+    includePending,
+    snapshot,
+    manualCategory,
+    manualText,
+  ]);
   if (editing && step !== 3) {
     setEditing(false);
     setSnapshot(null);
@@ -296,7 +382,7 @@ export function Review({ initial, step, navigate, reset, notify }: Props) {
           )));
     setResult((prev) => {
       const answers = prev.answers.filter((a) => a.questionId !== q.id);
-      if (text)
+      if (text || pending)
         answers.push({ questionId: q.id, text, excluded: exclude, pending });
       const related = prev.questions.filter(
         (entry) => entry.requirementId === q.requirementId,

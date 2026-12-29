@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   AnalysisResult,
   ClarificationQuestion,
   ExtractedRequirement,
 } from "@/lib/models";
+import { QUESTIONNAIRE_STORAGE_KEY } from "@/lib/workspace-session";
 import { Button } from "./ui/button";
 
 export function questionsFor(result: AnalysisResult) {
@@ -48,7 +49,28 @@ export function questionsFor(result: AnalysisResult) {
   return questions.sort((a, b) => rank[a.priority] - rank[b.priority]);
 }
 
+const currencies = [
+  ["USD", "Dollars ($)"],
+  ["INR", "INR (₹)"],
+  ["EUR", "Euros (€)"],
+  ["GBP", "Pounds (£)"],
+  ["JPY", "Yen (¥)"],
+  ["AED", "Dirhams (د.إ)"],
+] as const;
 type Draft = { mode: string; value: string; currency?: string };
+function loadDrafts(): Record<string, Draft> {
+  if (typeof window === "undefined") return {};
+  try {
+    const saved = JSON.parse(
+      sessionStorage.getItem(QUESTIONNAIRE_STORAGE_KEY) ?? "null",
+    );
+    return saved && typeof saved === "object" && !Array.isArray(saved)
+      ? (saved as Record<string, Draft>)
+      : {};
+  } catch {
+    return {};
+  }
+}
 interface Props {
   result: AnalysisResult;
   questions: ClarificationQuestion[];
@@ -81,8 +103,19 @@ export function Questionnaire({
   original,
   draftVersion,
 }: Props) {
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(loadDrafts);
   const [all, setAll] = useState(false);
+  const [openCurrencyFor, setOpenCurrencyFor] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        QUESTIONNAIRE_STORAGE_KEY,
+        JSON.stringify(drafts),
+      );
+    } catch {
+      // Storage can be unavailable in private or restricted contexts.
+    }
+  }, [drafts]);
   const index = Math.max(
     0,
     questions.findIndex((q) => q.id === current),
@@ -94,8 +127,13 @@ export function Questionnaire({
     result.answers.some((a) => a.questionId === q.id && !a.pending),
   ).length;
   const draftKey = q?.id + "/" + (draftVersion[q?.requirementId] ?? 0);
+  const currencyOpen = openCurrencyFor === draftKey;
   const draft = drafts[draftKey] ?? {
-    mode: answer ? "custom" : "",
+    mode: answer
+      ? answer.pending && !answer.text
+        ? "pending"
+        : "custom"
+      : "",
     value: answer?.text ?? "",
   };
   function change(mode: string, value: string, currency = draft.currency) {
@@ -160,7 +198,12 @@ export function Questionnaire({
     return q.prompt + " — " + (draft.mode === "yes" ? "Yes." : "No.");
   }
   const response = responseText();
-  const saved = Boolean(answer && answer.text === response);
+  const saved = Boolean(
+    answer &&
+      (draft.mode === "pending"
+        ? answer.pending && !answer.text
+        : answer.text === response),
+  );
   const next = () =>
     index < questions.length - 1 ? select(questions[index + 1].id) : proceed();
   return (
@@ -300,29 +343,66 @@ export function Questionnaire({
                   onChange={(e) => change("date", e.target.value)}
                 />
               ) : draft.mode === "amount" ? (
-                <span className="amount-fields">
-                  <input
-                    id="client-value"
-                    aria-label="Budget amount"
-                    type="number"
-                    min="0"
-                    step="any"
-                    required
-                    value={draft.value}
-                    onChange={(e) => change("amount", e.target.value)}
-                  />
-                  <input
-                    aria-label="Currency"
-                    type="text"
-                    placeholder="Currency"
-                    maxLength={24}
-                    required
-                    value={draft.currency ?? ""}
-                    onChange={(e) =>
-                      change("amount", draft.value, e.target.value)
-                    }
-                  />
-                </span>
+                <>
+                  <span className="amount-fields">
+                    <button
+                      type="button"
+                      className="currency-trigger"
+                      aria-label="Currency"
+                      aria-haspopup="listbox"
+                      aria-expanded={currencyOpen}
+                      aria-controls="currency-options"
+                      onClick={() =>
+                        setOpenCurrencyFor((open) =>
+                          open === draftKey ? null : draftKey,
+                        )
+                      }
+                    >
+                      <span>
+                        {currencies.find(
+                          ([code]) => code === draft.currency,
+                        )?.[1] ?? "Select currency"}
+                      </span>
+                      <span aria-hidden="true">▾</span>
+                    </button>
+                    <input
+                      id="client-value"
+                      aria-label="Budget amount"
+                      type="number"
+                      min="0"
+                      step="any"
+                      required
+                      value={draft.value}
+                      onChange={(e) => change("amount", e.target.value)}
+                    />
+                  </span>
+                  {currencyOpen && (
+                    <div
+                      id="currency-options"
+                      className="currency-menu"
+                      role="listbox"
+                      aria-label="Currency options"
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setOpenCurrencyFor(null);
+                      }}
+                    >
+                      {currencies.map(([code, label]) => (
+                        <button
+                          key={code}
+                          type="button"
+                          role="option"
+                          aria-selected={draft.currency === code}
+                          onClick={() => {
+                            change("amount", draft.value, code);
+                            setOpenCurrencyFor(null);
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
               ) : (
                 <textarea
                   id="client-value"
@@ -349,7 +429,11 @@ export function Questionnaire({
               Skip for now
             </Button>
           </div>
-          {answer && <p className="recorded">Recorded · {answer.text}</p>}
+          {answer && (
+            <p className="recorded">
+              Recorded · {answer.text || "Decision pending"}
+            </p>
+          )}
           {answer &&
             r.classification === "confirmed" &&
             !excluded.has(r.id) && (
