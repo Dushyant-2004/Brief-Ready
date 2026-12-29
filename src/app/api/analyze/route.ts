@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { AnalysisError, analyseRequest } from "@/server/ai/analyze-request";
 import {
   analyzeRequestSchema,
@@ -15,14 +16,14 @@ const MAX_REQUESTS =
     : 8;
 
 // ponytail: in-memory per-instance window; use shared storage if abuse persists across instances.
+let inFlight = 0;
 const recentRequests = new Map<string, number[]>();
 
 function clientKey(request: Request) {
-  return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    "local"
-  );
+  if (process.env.ANALYZE_TRUST_PROXY !== "true") return "local";
+  const ip = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()
+    || request.headers.get("x-real-ip")?.trim();
+  return ip && isIP(ip) ? ip : "local";
 }
 
 function checkRateLimit(key: string) {
@@ -129,8 +130,11 @@ export async function POST(request: Request) {
     );
   }
 
+  if (inFlight >= 8)
+    return errorResponse(429, "Analysis is busy. Please try again shortly.", { "Retry-After": "2" });
+  inFlight++;
   try {
-    const result = await analyseRequest(clientRequest);
+    const result = await analyseRequest(clientRequest, request.signal);
     return Response.json(result, {
       status: 200,
       headers: { "Cache-Control": "no-store" },
@@ -139,6 +143,8 @@ export async function POST(request: Request) {
     if (error instanceof AnalysisError)
       return errorResponse(error.status, error.message);
     return errorResponse(500, "Analysis failed. Please try again.");
+  } finally {
+    inFlight--;
   }
 }
 

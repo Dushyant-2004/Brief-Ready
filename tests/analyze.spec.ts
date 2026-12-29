@@ -421,7 +421,10 @@ test("rate limits repeated requests per client", async ({ request }) => {
   });
 });
 
-test("returns a safe 503 when Groq credentials are missing", async () => {
+async function withAnalysisServer(
+  env: Record<string, string>,
+  check: (post: (text: string) => Promise<Response>) => Promise<void>,
+) {
   const port = await freePort();
   const nextBin = "node_modules/next/dist/bin/next";
   const child = spawn(
@@ -432,8 +435,15 @@ test("returns a safe 503 when Groq credentials are missing", async () => {
       env: {
         ...process.env,
         GROQ_API_KEY: "",
+        GEMINI_API_KEY: "",
+        Gemini_API_Key: "",
+        GEMINI_BASE_URL: "http://127.0.0.1:3199/gemini",
+        GROQ_TIMEOUT_MS: "1000",
+        ANALYZE_RATE_LIMIT: "20",
+        ANALYZE_TRUST_PROXY: "false",
         GROQ_MODEL: "openai/gpt-oss-120b",
         GROQ_BASE_URL: "http://127.0.0.1:3199",
+        ...env,
       },
       stdio: "ignore",
       windowsHide: true,
@@ -454,23 +464,66 @@ test("returns a safe 503 when Groq credentials are missing", async () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     expect(ready).toBe(true);
-    const response = await fetch(`http://127.0.0.1:${port}/api/analyze`, {
+    await check(text => fetch(`http://127.0.0.1:${port}/api/analyze`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-forwarded-for": "203.0.113.250",
-      },
-      body: JSON.stringify({
-        request: "Build a simple website for a small team.",
-      }),
-    });
+      headers: { "Content-Type": "application/json", "x-forwarded-for": nextIp() },
+      body: JSON.stringify({ request: text }),
+    }));
+  } finally {
+    child.kill();
+  }
+}
+
+test("returns a safe 503 when both credentials are missing and ignores untrusted IP headers", async () => {
+  await withAnalysisServer({ ANALYZE_RATE_LIMIT: "1" }, async post => {
+    const response = await post("Build a website.");
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({
       error: "AI analysis is not configured yet. Please try again later.",
     });
-  } finally {
-    child.kill();
-  }
+    expect((await post("Build a website.")).status).toBe(429);
+  });
+});
+
+test("tries Groq first and sends failed analyses through the same checks on Gemini", async () => {
+  await withAnalysisServer({ GROQ_API_KEY: "test-key", Gemini_API_Key: "test-gemini", GEMINI_API_KEY: "test-gemini" }, async post => {
+    for (const marker of ["MOCK_CLEAR", "MOCK_AUTH_FAILURE", "MOCK_SERVER_ERROR", "MOCK_TIMEOUT", "MOCK_RATE_LIMIT", "MOCK_MALFORMED"]) {
+      const input = marker + ": Build a simple website.";
+      const response = await post(input);
+      expect(response.status).toBe(200);
+      const result = await response.json();
+      expect(result.request.text).toBe(input);
+      if (marker === "MOCK_CLEAR") expect(result.request.title).not.toBe("Gemini brief");
+      else {
+        expect(result.request.title).toBe("Gemini brief");
+        expect(result.requirements.map((r: { evidence: { quote: string } }) => r.evidence.quote)).toEqual(["Build a simple website."]);
+      }
+    }
+    const failed = await post("MOCK_SERVER_ERROR MOCK_GEMINI_ERROR: Build a website.");
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).not.toMatch(/RAW_|test-gemini/);
+    const invalid = await post("MOCK_SERVER_ERROR MOCK_GEMINI_INVALID: Build a website.");
+    expect(invalid.status).toBe(502);
+  });
+});
+
+test("bounds concurrent provider calls and releases capacity after timeouts", async () => {
+  await withAnalysisServer({ GROQ_API_KEY: "test-key" }, async post => {
+    const responses = await Promise.all(Array.from({ length: 9 }, () => post("MOCK_TIMEOUT: Build a website.")));
+    expect(responses.filter(r => r.status === 504)).toHaveLength(8);
+    const busy = responses.filter(r => r.status === 429);
+    expect(busy).toHaveLength(1);
+    expect(busy[0].headers.get("retry-after")).toBeTruthy();
+    expect((await post("Build a simple website.")).status).toBe(200);
+  });
+});
+
+test("uses Gemini alone when the Groq key is missing", async () => {
+  await withAnalysisServer({ Gemini_API_Key: "test-gemini", GEMINI_API_KEY: "test-gemini" }, async post => {
+    const response = await post("Build a simple website.");
+    expect(response.status).toBe(200);
+    expect((await response.json()).request.title).toBe("Gemini brief");
+  });
 });
 
 test("validates commitments against the whole source clause", async ({request}) => {

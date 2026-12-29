@@ -17,7 +17,7 @@ export function readGroqConfig(): GroqConfig | null {
     apiKey,
     model: process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL,
     timeoutMs:
-      Number.isFinite(timeout) && timeout > 0 ? timeout : DEFAULT_GROQ_TIMEOUT_MS,
+      Number.isSafeInteger(timeout) && timeout > 0 ? Math.min(timeout, 60_000) : DEFAULT_GROQ_TIMEOUT_MS,
   };
 }
 
@@ -27,5 +27,6 @@ export function createGroqClient(config: GroqConfig) {
     baseURL: process.env.GROQ_BASE_URL?.trim() || undefined,
     timeout: config.timeoutMs,
     maxRetries: 0,
+    logLevel: "off",
   });
 }

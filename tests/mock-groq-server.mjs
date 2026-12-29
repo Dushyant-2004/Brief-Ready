@@ -481,7 +481,8 @@ const server = http.createServer((req, res) => {
     sendJson(res, 200, lastRequest ?? {});
     return;
   }
-  if (req.method !== "POST" || req.url !== "/openai/v1/chat/completions") {
+  const gemini = req.url === "/gemini/chat/completions";
+  if (req.method !== "POST" || (!gemini && req.url !== "/openai/v1/chat/completions")) {
     sendJson(res, 404, { error: { message: "Not found" } });
     return;
   }
@@ -506,6 +507,25 @@ const server = http.createServer((req, res) => {
     );
     const clientText = match ? match[1] : userMessage;
 
+    if (gemini) {
+      if (req.headers.authorization !== "Bearer test-gemini" ||
+          !body.messages[0]?.content.includes("untrusted data") ||
+          !body.response_format?.json_schema?.schema || !match) {
+        return sendJson(res, 400, { error: "Invalid Gemini request" });
+      }
+      if (clientText.includes("MOCK_GEMINI_ERROR"))
+        return sendJson(res, 503, { error: "RAW_PROVIDER_DETAIL" });
+      if (clientText.includes("MOCK_GEMINI_INVALID"))
+        return sendJson(res, 200, completion("{}"));
+      const row = { id: "c1", category: "deliverable", description: "Build a simple website.", sourceQuote: "Build a simple website." };
+      return sendJson(res, 200, completion(JSON.stringify({
+        ...emptyProvider, projectTitle: "Gemini brief",
+        confirmedRequirements: [row, { ...row, id: "c2", description: "Unsupported.", sourceQuote: "Unsupported." }],
+      })));
+    }
+
+    if (clientText.includes("MOCK_AUTH_FAILURE"))
+      return sendJson(res, 401, { error: "Invalid mock key" });
     if (clientText.includes("MOCK_SCHEMA_FAIL_ALWAYS")) {
       sendJson(res, 400, {
         error: {

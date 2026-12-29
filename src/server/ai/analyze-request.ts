@@ -178,8 +178,66 @@ function mapProviderError(error: unknown): AnalysisError {
   );
 }
 
-async function requestProviderAnalysis(
+function parseProviderContent(content: unknown): ProviderAnalysis {
+  if (typeof content !== "string" || !content.trim())
+    throw new AnalysisError(502, "The AI service returned an unreadable response. Please try again.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    throw new AnalysisError(502, "The AI service returned an unreadable response. Please try again.");
+  }
+  const result = providerAnalysisSchema.safeParse(parsed);
+  if (!result.success || !Object.keys(providerAnalysisSchema.shape).some(key => Object.hasOwn(parsed as object, key)))
+    throw new AnalysisError(502, "The AI service returned an unexpected response. Please try again.");
+  return result.data;
+}
+
+async function requestGeminiAnalysis(clientRequest: string, apiKey: string, signal: AbortSignal) {
+  const base = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai";
+  const timeout = AbortSignal.timeout(25_000);
+  try {
+    const response = await fetch(base + "/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.any([signal, timeout]),
+      body: JSON.stringify({
+        model: process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite",
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: buildUserPrompt(clientRequest) },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: "briefready_analysis", strict: true, schema: providerAnalysisJsonSchema },
+        },
+        max_tokens: 8192,
+      }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 429)
+        throw new AnalysisError(429, "Too many analysis requests right now. Please wait a moment and try again.");
+      if (response.status === 504 || response.status === 408)
+        throw new AnalysisError(504, "The AI analysis timed out. Please try again.");
+      throw new AnalysisError(503, "The AI service is temporarily unavailable. Please try again in a moment.");
+    }
+    const choice = (await response.json())?.choices?.[0];
+    if (choice?.finish_reason !== "stop")
+      throw new AnalysisError(502, "The AI response was incomplete. Please try again.");
+    return parseProviderContent(choice.message?.content);
+  } catch (error) {
+    if (timeout.aborted || signal.aborted)
+      throw new AnalysisError(504, "The AI analysis timed out. Please try again.");
+    throw mapProviderError(error);
+  }
+}
+
+async function requestGroqAnalysis(
   clientRequest: string,
+  signal: AbortSignal,
 ): Promise<ProviderAnalysis> {
   const config = readGroqConfig();
   if (!config)
@@ -188,6 +246,7 @@ async function requestProviderAnalysis(
       "AI analysis is not configured yet. Please try again later.",
     );
   const groq = createGroqClient(config);
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]);
   const userPrompt = buildUserPrompt(clientRequest);
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -222,7 +281,7 @@ async function requestProviderAnalysis(
         temperature: 0,
         max_completion_tokens: TOKEN_BUDGETS[attempt],
         reasoning_effort: "low",
-      });
+      }, { signal: deadline });
     } catch (error) {
       if (isSchemaValidationFailure(error)) {
         if (canRetry) continue;
@@ -234,7 +293,9 @@ async function requestProviderAnalysis(
       throw mapProviderError(error);
     }
 
-    const choice = completion.choices[0];
+    const choice = completion?.choices?.[0];
+    if (String(choice?.finish_reason) === "content_filter")
+      throw new AnalysisError(422, "The AI service declined this request.");
     if (choice?.finish_reason === "length") {
       if (canRetry) continue;
       throw new AnalysisError(
@@ -242,33 +303,12 @@ async function requestProviderAnalysis(
         "The AI response was incomplete. Please try again.",
       );
     }
-    const content = choice?.message?.content;
-    if (typeof content !== "string" || !content.trim()) {
-      if (canRetry) continue;
-      throw new AnalysisError(
-        502,
-        "The AI service returned an unreadable response. Please try again.",
-      );
-    }
-    let parsed: unknown;
     try {
-      parsed = JSON.parse(content);
-    } catch {
+      return parseProviderContent(choice?.message?.content);
+    } catch (error) {
       if (canRetry) continue;
-      throw new AnalysisError(
-        502,
-        "The AI service returned an unreadable response. Please try again.",
-      );
+      throw error;
     }
-    const validated = providerAnalysisSchema.safeParse(parsed);
-    if (!validated.success) {
-      if (canRetry) continue;
-      throw new AnalysisError(
-        502,
-        "The AI service returned an unexpected response. Please try again.",
-      );
-    }
-    return validated.data;
   }
   throw new AnalysisError(
     502,
@@ -696,7 +736,14 @@ export function buildAnalysisResult(
 
 export async function analyseRequest(
   clientRequest: string,
+  signal: AbortSignal,
 ): Promise<AnalysisResult> {
-  const provider = await requestProviderAnalysis(clientRequest);
-  return buildAnalysisResult(clientRequest, provider);
+  try {
+    return buildAnalysisResult(clientRequest, await requestGroqAnalysis(clientRequest, signal));
+  } catch (error) {
+    const key = process.env.GEMINI_API_KEY?.trim() || process.env.Gemini_API_Key?.trim();
+    if (!key || signal.aborted || !(error instanceof AnalysisError) || error.status === 422)
+      throw error;
+    return buildAnalysisResult(clientRequest, await requestGeminiAnalysis(clientRequest, key, signal));
+  }
 }

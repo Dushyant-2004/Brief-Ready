@@ -26,6 +26,10 @@ export default defineConfig({
       reuseExistingServer: true,
       env: {
         ...inheritedEnv,
+        ANALYZE_TRUST_PROXY: "true",
+        GEMINI_API_KEY: "",
+        Gemini_API_Key: "",
+        GEMINI_BASE_URL: "http://127.0.0.1:3199/gemini",
         GROQ_API_KEY: "test-key",
         GROQ_MODEL: "openai/gpt-oss-120b",
         GROQ_BASE_URL: "http://127.0.0.1:3199",

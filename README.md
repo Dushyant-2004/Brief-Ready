@@ -50,7 +50,7 @@ BriefReady guides a review through four steps:
 3. **Client Clarification** - Record answers to prioritized questions or enter a custom response.
 4. **Final Brief** - Edit the brief, copy it or the checklist, and download a PDF.
 
-The workspace sends the original request to `POST /api/analyze`. Groq Structured Outputs return a typed `AnalysisResult`, and source quotes are checked against the original text before they appear in the review.
+The workspace sends the original request to `POST /api/analyze`. Groq runs first. If it is unavailable or its analysis fails validation, the server tries the configured Gemini fallback. The server validates either response and checks source quotes against the original text before returning the same typed `AnalysisResult`.
 
 ## Tech Stack
 
@@ -58,7 +58,7 @@ The workspace sends the original request to `POST /api/analyze`. Groq Structured
 - React 19
 - TypeScript
 - Tailwind CSS
-- Groq API
+- Groq and Gemini APIs
 - Zod
 - PDFMake
 - Playwright
@@ -156,7 +156,7 @@ src/components/        Landing and workspace UI
 src/components/ui/     Reusable UI and visual components
 src/fixtures/          Example project requests
 src/lib/               Models, analysis helpers, and brief generation
-src/server/            API fallback and Groq integration
+src/server/            API handlers and AI provider integrations
 public/briefready/     Landing artwork
 public/screenshots/    README screenshots
 tests/                 Playwright and API tests
@@ -196,7 +196,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The Playwright suite starts or reuses a production app on port 3100 and uses a local mock Groq provider, so UI tests do not spend live API credits. Set `PLAYWRIGHT_CHANNEL=chrome` to use an installed Google Chrome browser.
+The Playwright suite starts or reuses a production app on port 3100 and uses local mock Groq and Gemini endpoints, so UI tests do not spend live API credits. Set `PLAYWRIGHT_CHANNEL=chrome` to use an installed Google Chrome browser.
 
 To build and serve the production application directly:
 
@@ -212,4 +212,8 @@ Configure one Vercel project with:
 - Repository root: project root
 - Framework preset: Next.js
 
-Set `GROQ_API_KEY` and `GROQ_MODEL` in the deployment environment. The `MONGODB_URI` setting is not required by the current implementation.
+Set server-side `GROQ_API_KEY` for the primary provider and `GEMINI_API_KEY` for automatic fallback. The existing `Gemini_API_Key` spelling also works. Model overrides are `GROQ_MODEL` and `GEMINI_MODEL`. Each provider gets a 25-second budget by default, including Groq's structured-output retries. Configure the hosting request timeout above the combined budgets.
+
+Each instance admits eight concurrent analyses and eight requests per minute by default. Set `ANALYZE_RATE_LIMIT` to adjust the minute limit. For per-client limits, set `ANALYZE_TRUST_PROXY=true` only behind an ingress that controls the rightmost forwarded IP and prevents direct origin access. Otherwise callers share the instance limit. Multi-instance deployments need a shared ingress quota for a deployment-wide limit.
+
+The `MONGODB_URI` setting is not required by the current implementation.

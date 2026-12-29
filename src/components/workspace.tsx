@@ -398,7 +398,7 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
               )}
               <div className="editor-bottom">
                 <small>
-                  Sent to Groq for AI analysis. Do not include confidential or
+                  Sent to Groq for analysis, with Gemini as a fallback. Do not include confidential or
                   personal information.
                 </small>
                 <Button disabled={!text.trim() || working} onClick={analyse}>
