@@ -48,11 +48,8 @@ function checkRateLimit(key: string) {
   return 0;
 }
 
-const errorResponse = (
-  status: number,
-  error: string,
-  headers?: HeadersInit,
-) => Response.json({ error }, { status, headers });
+const errorResponse = (status: number, error: string, headers?: HeadersInit) =>
+  Response.json({ error }, { status, headers });
 
 async function readRequestBody(request: Request) {
   const contentType =
@@ -124,8 +121,8 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return errorResponse(400, "Invalid request body.");
   }
-  const clientRequest = parsed.data.request.trim();
-  if (!clientRequest || clientRequest.length > MAX_REQUEST_LENGTH) {
+  const clientRequest = parsed.data.request;
+  if (!clientRequest.trim() || clientRequest.length > MAX_REQUEST_LENGTH) {
     return errorResponse(
       400,
       `Enter a project request between 1 and ${MAX_REQUEST_LENGTH.toLocaleString("en-US")} characters.`,

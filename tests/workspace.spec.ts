@@ -136,7 +136,7 @@ for (const [index, fixture] of examples.entries()) {
     await button("Skip for now").click();
     await button("Continue to Final Brief →").click();
     await expect(
-      page.getByRole("heading", { name: "Unresolved decisions" }),
+      page.getByRole("heading", { name: "Pending Client Decisions" }),
     ).toBeVisible();
     await button("Edit Brief").click();
     await page
@@ -160,7 +160,9 @@ for (const [index, fixture] of examples.entries()) {
     await button("Download PDF").click();
     const pdf = await downloaded;
     expect(pdf.suggestedFilename()).toBe(
-      "Reviewed " + fixture.request.title + ".pdf",
+      "BriefReady-Reviewed-" +
+        fixture.request.title.replace(/\s+/g, "-") +
+        "-Project-Brief.pdf",
     );
     await pdf.saveAs(info.outputPath("reviewed.pdf"));
     await button("Back to Clarification").click();

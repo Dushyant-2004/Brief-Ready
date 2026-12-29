@@ -1,58 +1,82 @@
 import type { AnalysisResult } from "./models";
 import { output } from "./analysis";
 
-const headings: Record<string, string> = {
+export const sectionHeadings: Record<string, string> = {
   scope: "Project overview",
-  target_user: "Project overview",
+  target_user: "Target audience",
   objective: "Objectives",
-  feature: "Features and functionality",
-  integration: "Features and functionality",
+  feature: "Functional requirements",
+  deliverable: "Confirmed features",
+  integration: "Integrations",
   budget: "Budget",
   deadline: "Timeline",
-  milestone: "Timeline",
+  milestone: "Milestones",
   responsibility: "Responsibilities",
   constraint: "Technical constraints",
-  dependency: "Dependencies",
+  dependency: "Client resources and dependencies",
   design: "Design preferences",
 };
 
 export function briefDocument(
   result: AnalysisResult,
   done: string[],
-  excluded: Set<string>,
+  includePending = true,
 ) {
-  const { brief, checklist: deliverables } = output(result, done);
-  const checklist = deliverables.filter((row) => !excluded.has(row.id));
+  const { brief, checklist } = output(result, done);
   const sections = new Map<string, { id: string; description: string }[]>();
   function add(heading: string, row: { id: string; description: string }) {
     const rows = sections.get(heading) ?? [];
     rows.push(row);
     sections.set(heading, rows);
   }
+  const approved = result.requirements.filter(
+    (r) => !r.rejected && !r.excluded && r.classification === "confirmed",
+  );
+  const overview = approved.some((r) => r.category === "scope")
+    ? undefined
+    : approved.find((r) => r.category === "deliverable");
   for (const item of result.requirements) {
     if (item.rejected) continue;
     if (item.classification === "confirmed")
       add(
-        excluded.has(item.id)
+        item.excluded
           ? "Explicit exclusions"
-          : (headings[item.category ?? ""] ?? "Confirmed requirements"),
+          : item === overview
+            ? "Project overview"
+            : (sectionHeadings[item.category ?? ""] ??
+              "Confirmed requirements"),
         item,
       );
   }
   for (const item of result.exclusions ?? []) add("Explicit exclusions", item);
   for (const item of result.requirements) {
-    if (!item.rejected && item.classification !== "confirmed")
-      add("Unresolved decisions", item);
+    if (
+      includePending &&
+      !item.rejected &&
+      item.classification !== "confirmed"
+    ) {
+      const open = result.questions.filter(
+        (q) =>
+          q.requirementId === item.id &&
+          !result.answers.some((a) => a.questionId === q.id && !a.pending),
+      );
+      const notes = result.answers
+        .filter((a) =>
+          result.questions.some(
+            (q) => q.id === a.questionId && q.requirementId === item.id,
+          ),
+        )
+        .map((a) => a.text);
+      add("Pending Client Decisions", {
+        id: item.id,
+        description: [
+          item.description,
+          ...open.map((q) => q.prompt),
+          ...notes,
+        ].join(" "),
+      });
+    }
   }
-  const overview = result.requirements.find(
-    (r) =>
-      !r.rejected &&
-      r.classification === "confirmed" &&
-      r.category === "deliverable" &&
-      !excluded.has(r.id),
-  );
-  if (overview && !sections.has("Project overview"))
-    add("Project overview", overview);
   const groups = [...sections].sort(
     ([a], [b]) =>
       Number(b === "Project overview") - Number(a === "Project overview"),
@@ -93,6 +117,18 @@ export async function downloadBrief(doc: ReturnType<typeof briefDocument>) {
     .createPdf({
       info: { title: doc.title },
       pageSize: "A4",
+      background: (_page, size) => ({
+        canvas: [
+          {
+            type: "rect",
+            x: 0,
+            y: 0,
+            w: size.width,
+            h: size.height,
+            color: "#fffdf8",
+          },
+        ],
+      }),
       pageMargins: [50, 62, 50, 54],
       defaultStyle: { fontSize: 11, lineHeight: 1.3, color: "#302e2b" },
       header: {
@@ -108,7 +144,20 @@ export async function downloadBrief(doc: ReturnType<typeof briefDocument>) {
         fontSize: 9,
       }),
       content: [
-        { text: doc.title, bold: true, fontSize: 26 },
+        {
+          text: doc.title,
+          wordBreak: /\S{24}/u.test(doc.title) ? "break-all" : "normal",
+          bold: true,
+          fontSize: 26,
+        },
+        {
+          text:
+            "Generated " +
+            new Date().toLocaleDateString(undefined, { dateStyle: "long" }),
+          fontSize: 10,
+          color: "#874021",
+          margin: [0, 5, 0, 10],
+        },
         ...groups.flatMap((group) => [
           {
             text: group.name,
@@ -119,6 +168,9 @@ export async function downloadBrief(doc: ReturnType<typeof briefDocument>) {
           },
           ...group.lines.map((text) => ({
             text,
+            wordBreak: /\S{40}/u.test(text)
+              ? ("break-all" as const)
+              : ("normal" as const),
             margin: [0, 0, 0, 5] as [number, number, number, number],
           })),
         ]),
@@ -128,9 +180,12 @@ export async function downloadBrief(doc: ReturnType<typeof briefDocument>) {
         context.getFollowingNodesOnPage().length === 0,
     })
     .download(
-      (doc.title
-        .replace(/[^\p{L}\p{N} -]/gu, "")
-        .trim()
-        .slice(0, 90) || "Project brief") + ".pdf",
+      "BriefReady-" +
+        (doc.title
+          .normalize("NFKC")
+          .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+          .slice(0, 90)
+          .replace(/^-+|-+$/g, "") || "Project") +
+        "-Project-Brief.pdf",
     );
 }

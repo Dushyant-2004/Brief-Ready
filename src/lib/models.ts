@@ -14,6 +14,13 @@ export interface ExtractedRequirement {
   description: string;
   classification: Classification;
   evidence?: SourceEvidence;
+  conflict?: boolean;
+  negativeOptions?: string[];
+  references?: SourceEvidence[];
+  excluded?: boolean;
+  manual?: boolean;
+  generatedWording?: string;
+  checklistWording?: string;
   rejected?: boolean;
   deliverable: boolean;
   category?: string;
@@ -28,10 +35,14 @@ export interface ClarificationQuestion {
   id: string;
   requirementId: string;
   prompt: string;
+  options?: string[];
+  reason?: string;
   priority: "high" | "medium" | "low";
 }
 export interface ClarificationAnswer {
   questionId: string;
+  excluded?: boolean;
+  pending?: boolean;
   text: string;
 }
 export interface Deliverable {

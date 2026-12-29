@@ -24,15 +24,28 @@ export function questionsFor(result: AnalysisResult) {
       r.classification !== "confirmed" &&
       !questions.some((q) => q.requirementId === r.id)
     ) {
+      const budget = r.category === "budget";
+      const deadline = r.category === "deadline";
+      const inclusion =
+        r.classification === "unclear" &&
+        ["deliverable", "feature", "integration"].includes(r.category ?? "");
       questions.push({
         id: "review-" + r.id,
         requirementId: r.id,
-        prompt: "What has the client decided about “" + r.description + "”?",
-        priority: "medium",
+        prompt: budget
+          ? "What budget and currency has the client approved?"
+          : deadline
+            ? "What date has the client confirmed for “" + r.description + "”?"
+            : inclusion
+              ? "Should the project include “" + r.description + "”?"
+              : "What has the client decided about “" + r.description + "”?",
+        priority: budget || deadline || inclusion ? "high" : "medium",
+        reason: r.reason ?? r.impact,
       });
     }
   }
-  return questions;
+  const rank = { high: 0, medium: 1, low: 2 };
+  return questions.sort((a, b) => rank[a.priority] - rank[b.priority]);
 }
 
 type Draft = { mode: string; value: string; currency?: string };
@@ -41,11 +54,17 @@ interface Props {
   questions: ClarificationQuestion[];
   current: string;
   select: (id: string) => void;
-  record: (q: ClarificationQuestion, text: string, exclude: boolean) => void;
+  record: (
+    q: ClarificationQuestion,
+    text: string,
+    exclude: boolean,
+    custom: boolean,
+  ) => void;
   excluded: Set<string>;
   proceed: () => void;
   copy: (text: string) => void;
   original: ExtractedRequirement[];
+  draftVersion: Record<string, number>;
   deliverable: (r: ExtractedRequirement, checked: boolean) => void;
 }
 
@@ -60,6 +79,7 @@ export function Questionnaire({
   copy,
   deliverable,
   original,
+  draftVersion,
 }: Props) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [all, setAll] = useState(false);
@@ -71,14 +91,15 @@ export function Questionnaire({
   const r = result.requirements.find((item) => item.id === q?.requirementId);
   const answer = result.answers.find((a) => a.questionId === q?.id);
   const answered = questions.filter((q) =>
-    result.answers.some((a) => a.questionId === q.id),
+    result.answers.some((a) => a.questionId === q.id && !a.pending),
   ).length;
-  const draft = drafts[q?.id] ?? {
+  const draftKey = q?.id + "/" + (draftVersion[q?.requirementId] ?? 0);
+  const draft = drafts[draftKey] ?? {
     mode: answer ? "custom" : "",
     value: answer?.text ?? "",
   };
   function change(mode: string, value: string, currency = draft.currency) {
-    setDrafts((prev) => ({ ...prev, [q.id]: { mode, value, currency } }));
+    setDrafts((prev) => ({ ...prev, [draftKey]: { mode, value, currency } }));
   }
   const binary = /^(?:do|does|is|are|should|can|will|would|must|could)\b/i.test(
     q?.prompt ?? "",
@@ -96,7 +117,7 @@ export function Questionnaire({
     source?.classification === "unclear" &&
     ["deliverable", "feature", "integration"].includes(source.category ?? "") &&
     /^(should|do|does|is|are|will|would)\b/i.test(q.prompt) &&
-    /\b(include|included|want|need|require|support|able to|offer)\b/i.test(
+    /\b(include|included|want|need(?:ed)?|require(?:d)?|support|able to|offer)\b/i.test(
       q.prompt,
     ) &&
     !/\b(not|without|exclude|or)\b/i.test(q.prompt);
@@ -117,15 +138,25 @@ export function Questionnaire({
             ["Flexible deadline", "Flexible deadline"],
           ]
         : [];
+  const options =
+    r?.conflict && r.references?.length
+      ? r.references.map((e) => [e.quote, e.quote])
+      : !binary && q?.options?.length
+        ? q.options.map((v) => [v, v])
+        : choices;
   function responseText() {
     if (draft.mode === "pending") return "";
     if (draft.mode === "amount")
       return draft.value + " " + (draft.currency ?? "").trim();
-    if (draft.mode !== "yes" && draft.mode !== "no") return draft.value.trim();
+    const mode =
+      draft.mode === "custom" &&
+      inclusion &&
+      /^(yes|no)[.!]?$/i.test(draft.value.trim())
+        ? draft.value.trim().toLowerCase().replace(/[.!]/g, "")
+        : draft.mode;
+    if (mode !== "yes" && mode !== "no") return draft.value.trim();
     if (inclusion)
-      return draft.mode === "yes"
-        ? subject
-        : "Excluded from scope · " + subject;
+      return mode === "yes" ? subject : "Excluded from scope · " + subject;
     return q.prompt + " — " + (draft.mode === "yes" ? "Yes." : "No.");
   }
   const response = responseText();
@@ -141,9 +172,20 @@ export function Questionnaire({
         <div className="actions">
           <Button
             variant="quiet"
-            disabled={!q}
+            disabled={answered === questions.length}
             onClick={() =>
-              copy(questions.map((q, i) => i + 1 + ". " + q.prompt).join("\n"))
+              copy(
+                "Pending Client Decisions\n" +
+                  questions
+                    .filter(
+                      (q) =>
+                        !result.answers.some(
+                          (a) => a.questionId === q.id && !a.pending,
+                        ),
+                    )
+                    .map((q, i) => i + 1 + ". " + q.prompt)
+                    .join("\n"),
+              )
             }
           >
             Copy All Questions
@@ -169,7 +211,9 @@ export function Questionnaire({
                 }}
               >
                 {i + 1}. {entry.prompt} ·{" "}
-                {result.answers.some((a) => a.questionId === entry.id)
+                {result.answers.some(
+                  (a) => a.questionId === entry.id && !a.pending,
+                )
                   ? "Answered"
                   : "Pending"}
               </button>
@@ -184,7 +228,18 @@ export function Questionnaire({
           onSubmit={(e) => {
             e.preventDefault();
             if (response || draft.mode === "pending")
-              record(q, response, inclusion && draft.mode === "no");
+              record(
+                q,
+                response,
+                (inclusion &&
+                  (response.startsWith("Excluded from scope · ") ||
+                    (draft.mode === "custom" &&
+                      /^(?:no\b|exclude\b|not required\b|do not include\b)/i.test(
+                        response,
+                      )))) ||
+                  Boolean(r.negativeOptions?.includes(response)),
+                draft.mode === "custom",
+              );
           }}
         >
           <div className="toolbar">
@@ -200,15 +255,18 @@ export function Questionnaire({
           />
           <h2 aria-live="polite">{q.prompt}</h2>
           <p>
-            {r.reason ||
+            {q.reason ||
+              r.reason ||
               r.impact ||
               "This decision defines what belongs in the agreed project scope."}
           </p>
-          {r.evidence && <blockquote>“{r.evidence.quote}”</blockquote>}
+          {(r.references ?? (r.evidence ? [r.evidence] : [])).map((e) => (
+            <blockquote key={e.start}>“{e.quote}”</blockquote>
+          ))}
           <fieldset>
             <legend>Client response</legend>
             {[
-              ...choices,
+              ...options,
               ["pending", "Decision pending"],
               ...(date ? [["date", "Enter a date"]] : []),
               ...(money ? [["amount", "Enter amount and currency"]] : []),

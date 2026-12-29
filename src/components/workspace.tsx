@@ -14,6 +14,7 @@ import { Brand } from "./brand";
 import { Button } from "./ui/button";
 import { Review } from "./review";
 import { exampleRequests } from "@/lib/analysis";
+import { analysisResultSchema } from "@/server/ai/analysis-schema";
 import type { AnalysisResult } from "@/lib/models";
 
 import "./workspace.css";
@@ -77,8 +78,8 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
     requestAnimationFrame(() => editor.current?.focus());
   }
   async function analyse() {
-    const clientRequest = text.trim();
-    if (!clientRequest || working) return;
+    const clientRequest = text;
+    if (!clientRequest.trim() || working) return;
     if (result?.request.text === clientRequest) return navigate(1);
     activeRequest.current?.abort();
     const controller = new AbortController();
@@ -105,8 +106,13 @@ export default function Workspace({ exampleId }: { exampleId?: string }) {
         throw new Error(message);
       }
       if (activeRequest.current !== controller) return;
+      const parsed = analysisResultSchema.safeParse(data);
+      if (!parsed.success)
+        throw new Error(
+          "The analysis service returned an invalid result. Please try again.",
+        );
       navigate(1);
-      setResult(data as AnalysisResult);
+      setResult(parsed.data);
       setNotice("AI analysis ready for review.");
     } catch (err) {
       if (controller.signal.aborted) return;

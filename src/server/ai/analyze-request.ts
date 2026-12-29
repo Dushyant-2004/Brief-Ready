@@ -34,7 +34,10 @@ export class AnalysisError extends Error {
 const cleanText = (value: string) => value.replace(/\s+/g, " ").trim();
 const dedupeKey = (value: string) => cleanText(value).toLowerCase();
 
-function evidenceFor(input: string, rawQuote: string): SourceEvidence | undefined {
+function evidenceFor(
+  input: string,
+  rawQuote: string,
+): SourceEvidence | undefined {
   const quote = rawQuote.trim();
   if (!quote) return undefined;
   const start = input.indexOf(quote);
@@ -44,23 +47,52 @@ function evidenceFor(input: string, rawQuote: string): SourceEvidence | undefine
 
 // Check the containing clause because a short quote can omit a condition or negation.
 function commitmentContext(request: string, evidence: SourceEvidence) {
-  const before = request.slice(0, evidence.start).split(/[.!?;\n]/).at(-1) ?? "";
-  const after = /[.!?;]\s*$/.test(evidence.quote)
+  const before =
+    request
+      .slice(0, evidence.start)
+      .split(/[.!?;।\n]/)
+      .at(-1) ?? "";
+  const after = /[.!?;।]\s*$/.test(evidence.quote)
     ? ""
-    : request.slice(evidence.end).match(/^[^.!?;\n]*[.!?]?/)?.[0] ?? "";
+    : (request.slice(evidence.end).match(/^[^.!?;।\n]*[.!?]?/)?.[0] ?? "");
   const clause = (before + evidence.quote + after).trim();
   const lead = before + evidence.quote;
-  const tentative = /\b(?:maybe|perhaps|might|could|possibly|optional|considering|tentative|nice to have|would like to explore|thinking about|if|unless|depending|subject to|provided that|not sure|undecided|not decided|still open|to be determined)\b/i;
-  const uncertain = tentative.test(lead) || /\?|\b(?:if|unless|depending|subject to|provided that|is optional|is tentative|is undecided|is still open)\b/i.test(clause)
-    || /^(?:can|could|would|is it possible|is there a way)\b/i.test(clause);
-  const prefix = before.split(/\b(?:and|but)\b/i).at(-1) ?? "";
-  const excluded = /\b(?:without|exclude|omit|no(?! later| earlier| more than| less than)|(?:do not|don['’]t|must not|won['’]t) (?:include|add|build|implement|support|need|want))\b/i.test(prefix + evidence.quote)
-    || /^\s*(?:is|are)\s+(?:excluded|out of scope|not required)\b/i.test(after);
-  return { clause, uncertain, excluded };
+  const tentative =
+    /\b(?:maybe|perhaps|might|could|possibly|optional|considering|tentative|nice to have|would like to explore|thinking about|if|unless|depending|subject to|provided that|not sure|undecided|not decided|still open|to be determined)\b/i;
+  const preference =
+    /\b(?:around|approximately|roughly|about to spend|prefer(?:red)?|ideally|hopefully|aiming|(?<!no )later(?! than)|eventually|next phase|shayad)\b/i;
+  const uncertain =
+    preference.test(lead) ||
+    /^\s*(?:is preferred|later|eventually|in a future phase)\b/i.test(after) ||
+    tentative.test(lead) ||
+    /\?|\b(?:if|unless|depending|subject to|provided that|is optional|is tentative|is undecided|is still open)\b/i.test(
+      clause,
+    ) ||
+    /^(?:can|could|would|is it possible|is there a way)\b/i.test(clause);
+  const prefix =
+    before
+      .split(/\b(?:but|and (?=(?:we|i|also need|include|add|implement)\b))\b/i)
+      .at(-1) ?? "";
+  const excluded =
+    /\b(?:without|exclude|omit|no(?! later| earlier| more than| less than)|(?:do not|don['’]t|must not|won['’]t) (?:include|add|build|implement|support|need|want))\b/i.test(
+      prefix + evidence.quote,
+    ) ||
+    /^\s*(?:is|are)\s+(?:excluded|out of scope|not required)\b/i.test(after);
+  const start = request.lastIndexOf(clause, evidence.start);
+  return {
+    clause,
+    uncertain,
+    excluded,
+    context: { quote: clause, start, end: start + clause.length },
+  };
 }
 
 function providerErrorCode(error: unknown) {
-  if (!(error instanceof APIError) || !error.error || typeof error.error !== "object")
+  if (
+    !(error instanceof APIError) ||
+    !error.error ||
+    typeof error.error !== "object"
+  )
     return undefined;
   const body = error.error as { code?: unknown; error?: { code?: unknown } };
   const code = body.error?.code ?? body.code;
@@ -159,14 +191,16 @@ async function requestProviderAnalysis(
                 : `${userPrompt}\n\nReturn concise JSON matching the schema exactly.${retryWithJsonObject ? "\nSchema: " + JSON.stringify(providerAnalysisJsonSchema) : ""}`,
           },
         ],
-        response_format: retryWithJsonObject ? { type: "json_object" } : {
-          type: "json_schema",
-          json_schema: {
-            name: "briefready_analysis",
-            strict: true,
-            schema: providerAnalysisJsonSchema,
-          },
-        },
+        response_format: retryWithJsonObject
+          ? { type: "json_object" }
+          : {
+              type: "json_schema",
+              json_schema: {
+                name: "briefready_analysis",
+                strict: true,
+                schema: providerAnalysisJsonSchema,
+              },
+            },
         temperature: 0,
         max_completion_tokens: tokenBudget,
         reasoning_effort: "low",
@@ -177,7 +211,10 @@ async function requestProviderAnalysis(
           retryWithJsonObject = true;
           continue;
         }
-        throw new AnalysisError(502, "The AI service could not process this request. Please try again.");
+        throw new AnalysisError(
+          502,
+          "The AI service could not process this request. Please try again.",
+        );
       }
       throw mapProviderError(error);
     }
@@ -231,10 +268,22 @@ export function buildAnalysisResult(
   clientRequest: string,
   provider: ProviderAnalysis,
 ): AnalysisResult {
+  const ids = [
+    ...provider.confirmedRequirements,
+    ...provider.unclearRequirements,
+    ...provider.missingInformation,
+    ...provider.contradictions,
+  ].map((r) => r.id.trim());
+  if (ids.some((id) => !id) || new Set(ids).size !== ids.length)
+    throw new AnalysisError(
+      502,
+      "The AI returned ambiguous requirement references. Please try again.",
+    );
   const requirements: ExtractedRequirement[] = [];
   const byDescription = new Map<string, string>();
   const providerIds = new Map<string, string>();
 
+  const counts = { r: 0, u: 0, m: 0 };
   function addRequirement(input: {
     providerId: string;
     description: string;
@@ -250,6 +299,21 @@ export function buildAnalysisResult(
     const key = dedupeKey(description);
     const existing = byDescription.get(key);
     if (existing) {
+      const prior = requirements.find((r) => r.id === existing)!;
+      if (
+        input.evidence &&
+        prior.evidence &&
+        !(prior.references ?? [prior.evidence]).some(
+          (e) =>
+            e.start === input.evidence!.start && e.end === input.evidence!.end,
+        )
+      ) {
+        prior.references = [
+          ...(prior.references ?? [prior.evidence]),
+          input.evidence,
+        ];
+      }
+      if (input.classification === "unclear") prior.classification = "unclear";
       if (input.providerId) providerIds.set(input.providerId, existing);
       return;
     }
@@ -259,10 +323,7 @@ export function buildAnalysisResult(
         : input.classification === "unclear"
           ? "u"
           : "r";
-    const samePrefix = requirements.filter(
-      (r) => r.id.startsWith(prefix),
-    ).length;
-    const id = `${prefix}${samePrefix + 1}`;
+    const id = prefix + ++counts[prefix];
     const requirement: ExtractedRequirement = {
       id,
       description,
@@ -278,51 +339,116 @@ export function buildAnalysisResult(
     if (input.providerId) providerIds.set(input.providerId, id);
   }
 
-  const deliverableCategories = new Set(["deliverable", "feature", "integration"]);
+  const deliverableCategories = new Set([
+    "deliverable",
+    "feature",
+    "integration",
+  ]);
 
   const exclusions: NonNullable<AnalysisResult["exclusions"]> = [];
   const exclusionKeys = new Set<string>();
+  let exclusionCount = 0;
 
-  for (const item of provider.confirmedRequirements) {
-    const evidence = evidenceFor(clientRequest, item.sourceQuote);
+  function uniqueEvidence(raw: string, occurrence?: number | null) {
+    const match = evidenceFor(clientRequest, raw);
+    if (!match) return;
+    if (!occurrence)
+      return clientRequest.indexOf(match.quote, match.start + 1) < 0
+        ? match
+        : undefined;
+    let start = match.start;
+    for (let i = 1; i < occurrence; i++) {
+      start = clientRequest.indexOf(match.quote, start + match.quote.length);
+      if (start < 0) return;
+    }
+    return { quote: match.quote, start, end: start + match.quote.length };
+  }
+  for (const item of [
+    ...provider.confirmedRequirements,
+    ...provider.unclearRequirements,
+  ]) {
+    const evidence = uniqueEvidence(item.sourceQuote, item.sourceOccurrence);
     if (!evidence) continue;
-    const { clause, uncertain, excluded } = commitmentContext(clientRequest, evidence);
+    const { clause, uncertain, excluded, context } = commitmentContext(
+      clientRequest,
+      evidence,
+    );
+    const proposed = "reason" in item;
     if (!uncertain && excluded) {
-      if (!provider.exclusions.some(x => x.sourceQuote && clause.includes(x.sourceQuote))) {
-        const description = clause.trim();
-        if (!exclusionKeys.has(dedupeKey(description))) {
-          exclusionKeys.add(dedupeKey(description));
-          exclusions.push({ id: 'x' + (exclusions.length + 1), description, evidence });
+      const split = evidence.quote.match(
+        /^((?:(?:we|i) (?:need|want)|build|create|design|develop|implement|include)\b.+?)\s+(without\b.+)$/i,
+      );
+      if (split && !proposed) {
+        addRequirement({
+          providerId: item.id,
+          description: split[1],
+          classification: "confirmed",
+          evidence: {
+            quote: split[1],
+            start: evidence.start,
+            end: evidence.start + split[1].length,
+          },
+          category: item.category,
+          deliverable: deliverableCategories.has(item.category),
+        });
+      }
+      if (
+        !provider.exclusions.some(
+          (x) => x.sourceQuote && clause.includes(x.sourceQuote),
+        )
+      ) {
+        const description = split?.[2] ?? clause;
+        const key = dedupeKey(description);
+        if (!exclusionKeys.has(key)) {
+          exclusionKeys.add(key);
+          exclusions.push({
+            id: "x" + ++exclusionCount,
+            description,
+            evidence: split
+              ? {
+                  quote: description,
+                  start: evidence.end - description.length,
+                  end: evidence.end,
+                }
+              : context,
+          });
         }
       }
       continue;
     }
+    const preserveValue =
+      /[\d₹$€£]/.test(evidence.quote + item.description) ||
+      ["deadline", "budget", "milestone"].includes(item.category);
     addRequirement({
       providerId: item.id,
-      description: item.description,
-      classification: uncertain ? "unclear" : "confirmed",
-      ...(uncertain ? { reason: "The source raises a possibility or condition that needs client confirmation." } : {}),
-      evidence: uncertain ? evidenceFor(clientRequest, clause.trim()) ?? evidence : evidence,
+      description: preserveValue ? evidence.quote : item.description,
+      classification: proposed || uncertain ? "unclear" : "confirmed",
+      reason:
+        proposed && typeof item.reason === "string"
+          ? cleanText(item.reason)
+          : uncertain
+            ? "The source raises a possibility or condition that needs client confirmation."
+            : undefined,
+      evidence: uncertain && !proposed ? context : evidence,
       category: item.category,
       deliverable: deliverableCategories.has(item.category),
-    });
-  }
-
-  for (const item of provider.unclearRequirements) {
-    const evidence = evidenceFor(clientRequest, item.sourceQuote);
-    if (!evidence) continue;
-    addRequirement({
-      providerId: item.id,
-      description: item.description,
-      classification: "unclear",
-      evidence,
-      category: item.category,
-      deliverable: deliverableCategories.has(item.category),
-      reason: cleanText(item.reason) || undefined,
     });
   }
 
   for (const item of provider.missingInformation) {
+    if (
+      item.category === "budget" &&
+      /^(?:(?:approved|fixed|total|project|confirmed) )*budget(?: amount| range)?[.?]?$/i.test(
+        item.description.trim(),
+      ) &&
+      requirements.some(
+        (r) =>
+          r.category === "budget" &&
+          r.classification === "confirmed" &&
+          /\d/.test(r.evidence?.quote ?? ""),
+      )
+    )
+      continue;
     addRequirement({
       providerId: item.id,
       description: item.description,
@@ -334,23 +460,127 @@ export function buildAnalysisResult(
   }
 
   const contradictions: NonNullable<AnalysisResult["contradictions"]> = [];
-  for (const item of provider.contradictions) {
+  const conflicts = [...provider.contradictions];
+  const positiveSubject =
+    /^(?:(?:we|i)\s+)?(?:need|require|include|add|support|enable)\s+(.+?)[.!]?$/i;
+  const negativeSubject =
+    /^(?:(?:we|i)\s+)?(?:do not include|do not add|exclude|omit|no|without)\s+(.+?)[.!]?$/i;
+  for (const negative of [
+    ...provider.exclusions,
+    ...exclusions.map((x) => ({ sourceQuote: x.description })),
+  ]) {
+    const subject = negative.sourceQuote.trim().match(negativeSubject)?.[1];
+    if (!subject) continue;
+    for (const r of requirements) {
+      const quote = r.evidence?.quote;
+      if (
+        !quote ||
+        r.classification !== "confirmed" ||
+        positiveSubject.exec(quote)?.[1]?.toLowerCase() !==
+          subject.toLowerCase()
+      )
+        continue;
+      if (!conflicts.some((c) => c.sourceQuotes.includes(negative.sourceQuote)))
+        conflicts.push({
+          id: "",
+          description: "Confirm whether to include " + subject + ".",
+          sourceQuotes: [quote, negative.sourceQuote],
+          reason: "The request both includes and excludes the same work.",
+        });
+    }
+  }
+  const decisions = new Map<string, ExtractedRequirement[]>();
+  for (const r of requirements) {
+    if (
+      r.classification !== "confirmed" ||
+      !r.evidence ||
+      !["deadline", "budget"].includes(r.category ?? "")
+    )
+      continue;
+    const template = dedupeKey(r.evidence.quote)
+      .replace(
+        /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d[\d,./-]*/gi,
+        "#",
+      )
+      .replace(/^(?:actually|instead)[, ]+/i, "");
+    if (!template.includes("#")) continue;
+    const key = r.category + template;
+    decisions.set(key, [...(decisions.get(key) ?? []), r]);
+  }
+  for (const rows of decisions.values()) {
+    const quotes = [...new Set(rows.map((r) => r.evidence!.quote))];
+    if (
+      quotes.length < 2 ||
+      conflicts.some((c) =>
+        c.sourceQuotes.some((q) =>
+          quotes.some((v) => v.includes(q) || q.includes(v)),
+        ),
+      )
+    )
+      continue;
+    conflicts.push({
+      id: "",
+      description:
+        "Conflicting " +
+        rows[0].category +
+        " statements: " +
+        quotes.join(" / "),
+      sourceQuotes: quotes,
+      reason:
+        "The same project decision has different stated values. Confirm which value applies.",
+    });
+  }
+  for (const item of conflicts) {
     const description = cleanText(item.description);
     if (!description) continue;
-    const evidence = item.sourceQuotes
-      .map((quote) => evidenceFor(clientRequest, quote))
+    const evidence = [...new Set(item.sourceQuotes)]
+      .map((q) => uniqueEvidence(q))
       .filter((entry): entry is SourceEvidence => Boolean(entry));
-    if (!evidence.length) continue;
+    if (evidence.length < 2) continue;
+    const overlaps = (ref?: SourceEvidence) =>
+      ref && evidence.some((e) => e.start < ref.end && e.end > ref.start);
+    const category = /\bbudget\b/i.test(description)
+      ? "budget"
+      : /\b(?:deadline|launch date)\b/i.test(description)
+        ? "deadline"
+        : (requirements.find((r) => overlaps(r.evidence))?.category ?? "other");
+    const negativeOptions = evidence
+      .filter((e) => commitmentContext(clientRequest, e).excluded)
+      .map((e) => e.quote);
+    for (let i = requirements.length - 1; i >= 0; i--) {
+      const row = requirements[i];
+      const valueDecision = category === "budget" || category === "deadline";
+      const sameDecision =
+        !valueDecision ||
+        row.category === category ||
+        (row.evidence && evidence.some((e) => e.quote === row.evidence?.quote));
+      if (sameDecision && overlaps(row.evidence)) {
+        byDescription.delete(dedupeKey(requirements[i].description));
+        requirements.splice(i, 1);
+      }
+    }
+    for (let i = exclusions.length - 1; i >= 0; i--) {
+      if (overlaps(exclusions[i].evidence)) exclusions.splice(i, 1);
+    }
     addRequirement({
       providerId: item.id,
       description,
       classification: "unclear",
       evidence: evidence[0],
-      category: "other",
-      deliverable: false,
+      category,
+      deliverable: deliverableCategories.has(category),
       reason:
-        cleanText(item.reason) || "Conflicting statements require confirmation.",
+        cleanText(item.reason) ||
+        "Conflicting statements require confirmation.",
     });
+    const conflict = requirements.find(
+      (r) => r.id === byDescription.get(dedupeKey(description)),
+    );
+    if (conflict) {
+      conflict.references = evidence;
+      conflict.conflict = true;
+      conflict.negativeOptions = negativeOptions;
+    }
     contradictions.push({
       id: `ct${contradictions.length + 1}`,
       description,
@@ -360,13 +590,22 @@ export function buildAnalysisResult(
 
   for (const item of provider.exclusions) {
     const description = cleanText(item.description);
-    const evidence = evidenceFor(clientRequest, item.sourceQuote);
-    if (!description || !evidence) continue;
+    const evidence = uniqueEvidence(item.sourceQuote, item.sourceOccurrence);
+    if (
+      !description ||
+      !evidence ||
+      contradictions.some((c) =>
+        c.evidence?.some(
+          (e) => e.start < evidence.end && e.end > evidence.start,
+        ),
+      )
+    )
+      continue;
     const key = dedupeKey(description);
     if (exclusionKeys.has(key)) continue;
     exclusionKeys.add(key);
     exclusions.push({
-      id: `x${exclusions.length + 1}`,
+      id: "x" + ++exclusionCount,
       description,
       evidence,
     });
@@ -377,7 +616,7 @@ export function buildAnalysisResult(
   for (const item of provider.clarificationQuestions) {
     const prompt = cleanText(item.question);
     if (!prompt) continue;
-    const key = dedupeKey(prompt);
+    const key = dedupeKey(prompt).replace(/[?.!]+$/g, "");
     if (questionKeys.has(key)) continue;
     const requirementId = providerIds.get(item.relatedRequirementId);
     if (!requirementId) continue;
@@ -388,13 +627,37 @@ export function buildAnalysisResult(
       id: `q${questions.length + 1}`,
       requirementId,
       prompt,
-      priority: item.priority,
+      priority: target.conflict ? "high" : item.priority,
+      options: [
+        ...new Set(
+          item.options
+            .map(cleanText)
+            .filter((v) => v && clientRequest.includes(v)),
+        ),
+      ].slice(0, 5),
+      reason: cleanText(item.reason),
     });
   }
 
-  const title = cleanText(provider.projectTitle).slice(0, 120) || "Project request";
-  const summary = cleanText(provider.summary);
-  return analysisResultSchema.parse({
+  for (const conflict of requirements.filter((r) => r.conflict)) {
+    if (!questions.some((q) => q.requirementId === conflict.id))
+      questions.push({
+        id: "q" + (questions.length + 1),
+        requirementId: conflict.id,
+        priority: "high",
+        prompt:
+          "Which statement should govern the brief? " +
+          conflict.references!.map((e) => e.quote).join(" / "),
+        reason: conflict.reason,
+      });
+  }
+  const title =
+    cleanText(provider.projectTitle).slice(0, 120) || "Project request";
+  const summary = requirements
+    .filter((r) => r.classification === "confirmed")
+    .map((r) => r.evidence?.quote)
+    .join(" ");
+  const result = analysisResultSchema.parse({
     request: { id: "ai-request", title, text: clientRequest },
     ...(summary ? { summary } : {}),
     requirements,
@@ -403,9 +666,36 @@ export function buildAnalysisResult(
     ...(exclusions.length ? { exclusions } : {}),
     ...(contradictions.length ? { contradictions } : {}),
   });
+  const references = [
+    ...requirements.flatMap(
+      (r) => r.references ?? (r.evidence ? [r.evidence] : []),
+    ),
+    ...exclusions.flatMap((x) => (x.evidence ? [x.evidence] : [])),
+  ];
+  if (
+    references.some(
+      (e) => e.start < 0 || clientRequest.slice(e.start, e.end) !== e.quote,
+    ) ||
+    requirements.some(
+      (r) => (r.classification === "missing") === Boolean(r.evidence),
+    ) ||
+    questions.some(
+      (q) =>
+        !requirements.some(
+          (r) => r.id === q.requirementId && r.classification !== "confirmed",
+        ),
+    )
+  )
+    throw new AnalysisError(
+      502,
+      "The analysis contained invalid source references. Please try again.",
+    );
+  return result;
 }
 
-export async function analyseRequest(clientRequest: string): Promise<AnalysisResult> {
+export async function analyseRequest(
+  clientRequest: string,
+): Promise<AnalysisResult> {
   const provider = await requestProviderAnalysis(clientRequest);
   return buildAnalysisResult(clientRequest, provider);
 }
