@@ -25,6 +25,9 @@ import { examples } from "@/fixtures/examples";
 
 const example = examples[0];
 const voicePrompts = examples.map((item) => item.request.text);
+const HERO_LEAD = "Turn vague requests into ";
+const HERO_EMPHASIS = "clear project briefs.";
+const HERO_HEADLINE = HERO_LEAD + HERO_EMPHASIS;
 const phrases = [
   {
     label: "website for our bakery",
@@ -84,6 +87,72 @@ function OpenLink({
         <ArrowUpRight size={16} />
       </WorkspaceLink>
     </Button>
+  );
+}
+
+function AnimatedHeroHeading() {
+  const [visibleCharacterCount, setVisibleCharacterCount] = useState(0);
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    let position = 0;
+    let isDeleting = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const typeDelay = 100;
+    const deleteDelay = 85;
+
+    const advance = () => {
+      if (isDeleting) {
+        if (position === 0) {
+          isDeleting = false;
+          timer = setTimeout(advance, 700);
+          return;
+        }
+        position -= 1;
+        setVisibleCharacterCount(position);
+        timer = setTimeout(advance, deleteDelay);
+        return;
+      }
+
+      if (position === HERO_HEADLINE.length) {
+        isDeleting = true;
+        timer = setTimeout(advance, 1400);
+        return;
+      }
+
+      position += 1;
+      setVisibleCharacterCount(position);
+      timer = setTimeout(advance, typeDelay);
+    };
+
+    timer = setTimeout(advance, typeDelay);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const renderCharacters = (text: string, offset: number) =>
+    Array.from(text).map((character, index) => (
+      <span
+        className={
+          offset + index < visibleCharacterCount
+            ? "hero-type-char"
+            : "hero-type-char is-hidden"
+        }
+        key={index}
+      >
+        {character}
+      </span>
+    ));
+
+  return (
+    <h1 aria-label={HERO_HEADLINE}>
+      <span aria-hidden="true">
+        {renderCharacters(HERO_LEAD, 0)}
+        <em>{renderCharacters(HERO_EMPHASIS, HERO_LEAD.length)}</em>
+      </span>
+    </h1>
   );
 }
 
@@ -220,9 +289,7 @@ export default function Landing() {
               <b />
               AI-powered brief intelligence
             </div>
-            <h1>
-              Turn vague requests into <em>clear project briefs.</em>
-            </h1>
+            <AnimatedHeroHeading />
             <p className="lede">
               Separate confirmed requirements from assumptions, find missing
               details and ask better client questions before development begins.

@@ -26,7 +26,7 @@ export type ProcessStepperProps = {
 };
 
 export const PROCESS_STEPS: ProcessStep[] = [
-  { title: "Meeting & briefing", description: "A first call to agree on the goal and what success looks like" },
+  { title: "Decode the brief", description: "Drop in the client’s message — AI surfaces every requirement, source quote and open decision in seconds" },
   { title: "Design strategy", description: "Before any screens, we map the user journey and agree on the look with a moodboard" },
   {
     title: "Prototype in code",
@@ -172,7 +172,7 @@ function scrollParent(el: HTMLElement): HTMLElement | Window {
 
 export function ProcessStepper({
   heading = "5 steps",
-  headingMuted = "from the first call to launch",
+  headingMuted = "to a brief-ready project",
   steps = PROCESS_STEPS,
   stepLength = 60,
   drawSpeed = 1,
