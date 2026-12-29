@@ -7,6 +7,7 @@ import {
 } from "@/server/ai/analysis-schema";
 
 export const runtime = "nodejs";
+export const maxDuration = 90;
 
 const WINDOW_MS = 60_000;
 const configuredLimit = Number(process.env.ANALYZE_RATE_LIMIT);

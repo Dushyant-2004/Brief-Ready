@@ -50,15 +50,19 @@ function evidenceFor(
 
 // Check the containing clause because a short quote can omit a condition or negation.
 function commitmentContext(request: string, evidence: SourceEvidence) {
-  const before =
-    request
-      .slice(0, evidence.start)
-      .split(/[.!?;।\n]/)
-      .at(-1) ?? "";
-  const after = /[.!?;।]\s*$/.test(evidence.quote)
-    ? ""
-    : (request.slice(evidence.end).match(/^[^.!?;।\n]*[.!?]?/)?.[0] ?? "");
-  const clause = (before + evidence.quote + after).trim();
+  const boundaries = /[!?;।\n]|(?<!\d)\.|\.(?!\d)/g;
+  let clauseStart = 0;
+  let clauseEnd = request.length;
+  for (const match of request.matchAll(boundaries)) {
+    if (match.index < evidence.start) clauseStart = match.index + 1;
+    else if (match.index >= evidence.end - 1) {
+      clauseEnd = match.index + 1;
+      break;
+    }
+  }
+  const before = request.slice(clauseStart, evidence.start);
+  const after = request.slice(evidence.end, clauseEnd);
+  const clause = request.slice(clauseStart, clauseEnd).trim();
   const lead = before + evidence.quote;
   const tentative =
     /\b(?:maybe|perhaps|might|could|possibly|optional|considering|tentative|nice to have|would like to explore|thinking about|if|unless|depending|subject to|provided that|not sure|undecided|not decided|still open|to be determined)\b/i;
@@ -81,7 +85,7 @@ function commitmentContext(request: string, evidence: SourceEvidence) {
       prefix + evidence.quote,
     ) ||
     /^\s*(?:is|are)\s+(?:excluded|out of scope|not required)\b/i.test(after);
-  const start = request.lastIndexOf(clause, evidence.start);
+  const start = request.indexOf(clause, clauseStart);
   return {
     clause,
     uncertain,
@@ -188,8 +192,17 @@ function parseProviderContent(content: unknown): ProviderAnalysis {
     throw new AnalysisError(502, "The AI service returned an unreadable response. Please try again.");
   }
   const result = providerAnalysisSchema.safeParse(parsed);
-  if (!result.success || !Object.keys(providerAnalysisSchema.shape).some(key => Object.hasOwn(parsed as object, key)))
-    throw new AnalysisError(502, "The AI service returned an unexpected response. Please try again.");
+  const invalid = () => new AnalysisError(502, "The AI service returned an unexpected response. Please try again.");
+  if (!result.success) throw invalid();
+  const sections = Object.entries(result.data).filter(([, value]) => Array.isArray(value));
+  const raw = parsed as Record<string, unknown>;
+  if (!sections.some(([key]) => key !== "clarificationQuestions" && Object.hasOwn(raw, key)))
+    throw invalid();
+  for (const [key, rows] of sections) {
+    const supplied = raw[key];
+    if (supplied !== undefined && (!Array.isArray(supplied) || supplied.length !== rows.length))
+      throw invalid();
+  }
   return result.data;
 }
 
@@ -225,6 +238,8 @@ async function requestGeminiAnalysis(clientRequest: string, apiKey: string, sign
       throw new AnalysisError(503, "The AI service is temporarily unavailable. Please try again in a moment.");
     }
     const choice = (await response.json())?.choices?.[0];
+    if (choice?.finish_reason === "content_filter" || choice?.message?.refusal)
+      throw new AnalysisError(422, "The AI service declined this request.");
     if (choice?.finish_reason !== "stop")
       throw new AnalysisError(502, "The AI response was incomplete. Please try again.");
     return parseProviderContent(choice.message?.content);
@@ -462,7 +477,7 @@ export function buildAnalysisResult(
       ["deadline", "budget", "milestone"].includes(item.category);
     addRequirement({
       providerId: item.id,
-      description: preserveValue ? evidence.quote : item.description,
+      description: preserveValue ? (uncertain ? clause : evidence.quote) : item.description,
       classification: proposed || uncertain ? "unclear" : "confirmed",
       reason:
         proposed && typeof item.reason === "string"
@@ -473,6 +488,26 @@ export function buildAnalysisResult(
       evidence: uncertain && !proposed ? context : evidence,
       category: item.category,
       deliverable: deliverableCategories.has(item.category),
+    });
+  }
+
+  // Recover explicit optional additions that a provider omitted from its extraction.
+  for (const match of clientRequest.matchAll(/(?:^|(?<=[.!?;।\n]))[^\S\n]*(maybe\s+(?:add|include)\s+)/gi)) {
+    const end = match.index + match[0].length;
+    const { context } = commitmentContext(clientRequest, {
+      start: end - match[1].length, end, quote: match[1],
+    });
+    if (!context.quote.slice(match[1].length).replace(/[.!?;।]/g, "").trim()) continue;
+    if (requirements.some(r => (r.references ?? (r.evidence ? [r.evidence] : []))
+      .some(e => e.start < context.end && e.end > context.start))) continue;
+    addRequirement({
+      providerId: "",
+      description: context.quote,
+      classification: "unclear",
+      evidence: context,
+      category: "feature",
+      deliverable: true,
+      reason: "The client presented this addition as optional.",
     });
   }
 

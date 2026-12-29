@@ -504,6 +504,8 @@ test("tries Groq first and sends failed analyses through the same checks on Gemi
     expect(await failed.text()).not.toMatch(/RAW_|test-gemini/);
     const invalid = await post("MOCK_SERVER_ERROR MOCK_GEMINI_INVALID: Build a website.");
     expect(invalid.status).toBe(502);
+    expect((await post("MOCK_SERVER_ERROR MOCK_GEMINI_WRONG_LIST: Build a website.")).status).toBe(502);
+    expect((await post("MOCK_SERVER_ERROR MOCK_GEMINI_REFUSAL: Build a website.")).status).toBe(422);
   });
 });
 

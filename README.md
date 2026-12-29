@@ -212,7 +212,7 @@ Configure one Vercel project with:
 - Repository root: project root
 - Framework preset: Next.js
 
-Set server-side `GROQ_API_KEY` for the primary provider and `GEMINI_API_KEY` for automatic fallback. The existing `Gemini_API_Key` spelling also works. Model overrides are `GROQ_MODEL` and `GEMINI_MODEL`. Each provider gets a 25-second budget by default, including Groq's structured-output retries. Configure the hosting request timeout above the combined budgets.
+Set server-side `GROQ_API_KEY` for the primary provider and `GEMINI_API_KEY` for automatic fallback. The existing `Gemini_API_Key` spelling also works. Model overrides are `GROQ_MODEL` and `GEMINI_MODEL`. Each provider gets a 25-second budget by default, including Groq's structured-output retries. The analysis route declares a 90-second Vercel function limit to allow time for both providers.
 
 Each instance admits eight concurrent analyses and eight requests per minute by default. Set `ANALYZE_RATE_LIMIT` to adjust the minute limit. For per-client limits, set `ANALYZE_TRUST_PROXY=true` only behind an ingress that controls the rightmost forwarded IP and prevents direct origin access. Otherwise callers share the instance limit. Multi-instance deployments need a shared ingress quota for a deployment-wide limit.
 

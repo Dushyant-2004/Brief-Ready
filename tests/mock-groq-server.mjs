@@ -515,8 +515,12 @@ const server = http.createServer((req, res) => {
       }
       if (clientText.includes("MOCK_GEMINI_ERROR"))
         return sendJson(res, 503, { error: "RAW_PROVIDER_DETAIL" });
+      if (clientText.includes("MOCK_GEMINI_WRONG_LIST"))
+        return sendJson(res, 200, completion(JSON.stringify({ confirmedRequirements: [null] })));
+      if (clientText.includes("MOCK_GEMINI_REFUSAL"))
+        return sendJson(res, 200, completion("", "content_filter"));
       if (clientText.includes("MOCK_GEMINI_INVALID"))
-        return sendJson(res, 200, completion("{}"));
+        return sendJson(res, 200, completion(JSON.stringify({ projectTitle: "Title only" })));
       const row = { id: "c1", category: "deliverable", description: "Build a simple website.", sourceQuote: "Build a simple website." };
       return sendJson(res, 200, completion(JSON.stringify({
         ...emptyProvider, projectTitle: "Gemini brief",

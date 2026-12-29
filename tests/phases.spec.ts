@@ -112,6 +112,27 @@ for (const [name, request, rows, expected] of cases) {
   });
 }
 
+test("recovers an omitted optional feature with its exact client quote", () => {
+  const input = "Build a bakery website with a menu. Maybe add online ordering.";
+  const result = extraction(input, [["deliverable", "Build a bakery website with a menu."]]);
+  expect(result.requirements).toHaveLength(2);
+  expect(result.requirements[1]).toMatchObject({
+    classification: "unclear",
+    evidence: { quote: "Maybe add online ordering.", start: 36, end: input.length },
+  });
+});
+
+test("keeps conditions and decimal prices together in the quoted evidence", () => {
+  const input = "Build a site. Maybe spend $49.95 per month on hosting. Include backups.";
+  const result = extraction(input, [["budget", "95 per month"], ["feature", "Include backups."]]);
+  expect(result.requirements[0]).toMatchObject({
+    classification: "unclear",
+    evidence: { quote: "Maybe spend $49.95 per month on hosting.", start: 14 },
+    description: "Maybe spend $49.95 per month on hosting.",
+  });
+  expect(result.requirements[1].classification).toBe("confirmed");
+});
+
 test("competing fixed budgets and launch dates retain both sides", () => {
   const rows = [
     ["budget", "Budget is ₹30,000"],
