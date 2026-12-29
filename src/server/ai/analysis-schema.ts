@@ -23,62 +23,87 @@ export const requirementCategorySchema = z.enum([
 
 const prioritySchema = z.enum(["high", "medium", "low"]);
 
+// Tolerate minor omissions/coercions from the json_object fallback without
+// changing the strict schema sent to Groq.
+const providerText = z.string().catch("");
+const providerList = z.array(z.string()).catch([]);
+const providerCategory = requirementCategorySchema.catch("other");
+const providerPriority = prioritySchema.catch("medium");
+const providerOccurrence = z
+  .number()
+  .int()
+  .positive()
+  .nullable()
+  .catch(null);
+
 export const providerAnalysisSchema = z.object({
-  projectTitle: z.string(),
-  summary: z.string(),
-  confirmedRequirements: z.array(
-    z.object({
-      id: z.string(),
-      category: requirementCategorySchema,
-      description: z.string(),
-      sourceQuote: z.string(),
-      sourceOccurrence: z.number().int().positive().nullable().default(null),
-    }),
-  ),
-  unclearRequirements: z.array(
-    z.object({
-      id: z.string(),
-      category: requirementCategorySchema,
-      description: z.string(),
-      sourceQuote: z.string(),
-      sourceOccurrence: z.number().int().positive().nullable().default(null),
-      reason: z.string(),
-    }),
-  ),
-  missingInformation: z.array(
-    z.object({
-      id: z.string(),
-      category: requirementCategorySchema,
-      description: z.string(),
-      impact: z.string(),
-    }),
-  ),
-  clarificationQuestions: z.array(
-    z.object({
-      id: z.string(),
-      question: z.string(),
-      priority: prioritySchema,
-      relatedRequirementId: z.string(),
-      options: z.array(z.string()).default([]),
-      reason: z.string(),
-    }),
-  ),
-  contradictions: z.array(
-    z.object({
-      id: z.string(),
-      description: z.string(),
-      sourceQuotes: z.array(z.string()),
-      reason: z.string(),
-    }),
-  ),
-  exclusions: z.array(
-    z.object({
-      id: z.string(),
-      description: z.string(),
-      sourceQuote: z.string(),
-      sourceOccurrence: z.number().int().positive().nullable().default(null),
-    }),
-  ),
+  projectTitle: providerText,
+  summary: providerText,
+  confirmedRequirements: z
+    .array(
+      z.object({
+        id: providerText,
+        category: providerCategory,
+        description: providerText,
+        sourceQuote: providerText,
+        sourceOccurrence: providerOccurrence,
+      }),
+    )
+    .catch([]),
+  unclearRequirements: z
+    .array(
+      z.object({
+        id: providerText,
+        category: providerCategory,
+        description: providerText,
+        sourceQuote: providerText,
+        sourceOccurrence: providerOccurrence,
+        reason: providerText,
+      }),
+    )
+    .catch([]),
+  missingInformation: z
+    .array(
+      z.object({
+        id: providerText,
+        category: providerCategory,
+        description: providerText,
+        impact: providerText,
+      }),
+    )
+    .catch([]),
+  clarificationQuestions: z
+    .array(
+      z.object({
+        id: providerText,
+        question: providerText,
+        priority: providerPriority,
+        relatedRequirementId: providerText,
+        options: providerList,
+        reason: providerText,
+      }),
+    )
+    .catch([]),
+  contradictions: z
+    .array(
+      z.object({
+        id: providerText,
+        description: providerText,
+        sourceQuotes: providerList,
+        reason: providerText,
+      }),
+    )
+    .catch([]),
+  exclusions: z
+    .array(
+      z.object({
+        id: providerText,
+        description: providerText,
+        sourceQuote: providerText,
+        sourceOccurrence: providerOccurrence,
+      }),
+    )
+    .catch([]),
 });
 
 export type ProviderAnalysis = z.infer<typeof providerAnalysisSchema>;

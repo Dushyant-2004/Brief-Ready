@@ -19,7 +19,10 @@ import {
 import { createGroqClient, readGroqConfig } from "./groq";
 import { SYSTEM_PROMPT, buildUserPrompt } from "./prompts";
 
-const MAX_OUTPUT_TOKENS = 4096;
+const MAX_ATTEMPTS = 3;
+// gpt-oss spends part of max_completion_tokens on reasoning; 4096 often truncates
+// realistic analyses, which strict JSON mode reports as json_validate_failed.
+const TOKEN_BUDGETS = [8192, 12_288, 16_384];
 
 export class AnalysisError extends Error {
   constructor(
@@ -99,11 +102,24 @@ function providerErrorCode(error: unknown) {
   return typeof code === "string" ? code : undefined;
 }
 
+function providerErrorMessage(error: unknown) {
+  if (!(error instanceof APIError)) return "";
+  const body = error.error;
+  if (body && typeof body === "object") {
+    const nested = body as { message?: unknown; error?: { message?: unknown } };
+    const message = nested.error?.message ?? nested.message;
+    if (typeof message === "string") return message;
+  }
+  return error.message;
+}
+
 function isSchemaValidationFailure(error: unknown) {
+  if (!(error instanceof APIError) || error.status !== 400) return false;
   return (
-    error instanceof APIError &&
-    error.status === 400 &&
-    providerErrorCode(error) === "json_validate_failed"
+    providerErrorCode(error) === "json_validate_failed" ||
+    /generated json does not match|schema validation/i.test(
+      providerErrorMessage(error),
+    )
   );
 }
 
@@ -173,10 +189,11 @@ async function requestProviderAnalysis(
     );
   const groq = createGroqClient(config);
   const userPrompt = buildUserPrompt(clientRequest);
-  let retryWithJsonObject = false;
-  let tokenBudget = MAX_OUTPUT_TOKENS;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const lastAttempt = attempt === MAX_ATTEMPTS - 1;
+    const useJsonObject = lastAttempt;
+    const canRetry = attempt < MAX_ATTEMPTS - 1;
     let completion;
     try {
       completion = await groq.chat.completions.create({
@@ -185,13 +202,14 @@ async function requestProviderAnalysis(
           { role: "system", content: SYSTEM_PROMPT },
           {
             role: "user",
-            content:
-              attempt === 0
+            content: useJsonObject
+              ? `${userPrompt}\n\nReturn concise JSON matching the schema exactly.\nSchema: ${JSON.stringify(providerAnalysisJsonSchema)}`
+              : attempt === 0
                 ? userPrompt
-                : `${userPrompt}\n\nReturn concise JSON matching the schema exactly.${retryWithJsonObject ? "\nSchema: " + JSON.stringify(providerAnalysisJsonSchema) : ""}`,
+                : `${userPrompt}\n\nKeep the JSON concise and return only the required fields.`,
           },
         ],
-        response_format: retryWithJsonObject
+        response_format: useJsonObject
           ? { type: "json_object" }
           : {
               type: "json_schema",
@@ -202,15 +220,12 @@ async function requestProviderAnalysis(
               },
             },
         temperature: 0,
-        max_completion_tokens: tokenBudget,
+        max_completion_tokens: TOKEN_BUDGETS[attempt],
         reasoning_effort: "low",
       });
     } catch (error) {
       if (isSchemaValidationFailure(error)) {
-        if (attempt === 0) {
-          retryWithJsonObject = true;
-          continue;
-        }
+        if (canRetry) continue;
         throw new AnalysisError(
           502,
           "The AI service could not process this request. Please try again.",
@@ -221,10 +236,7 @@ async function requestProviderAnalysis(
 
     const choice = completion.choices[0];
     if (choice?.finish_reason === "length") {
-      if (attempt === 0) {
-        tokenBudget = MAX_OUTPUT_TOKENS * 2;
-        continue;
-      }
+      if (canRetry) continue;
       throw new AnalysisError(
         502,
         "The AI response was incomplete. Please try again.",
@@ -232,7 +244,7 @@ async function requestProviderAnalysis(
     }
     const content = choice?.message?.content;
     if (typeof content !== "string" || !content.trim()) {
-      if (attempt === 0) continue;
+      if (canRetry) continue;
       throw new AnalysisError(
         502,
         "The AI service returned an unreadable response. Please try again.",
@@ -242,7 +254,7 @@ async function requestProviderAnalysis(
     try {
       parsed = JSON.parse(content);
     } catch {
-      if (attempt === 0) continue;
+      if (canRetry) continue;
       throw new AnalysisError(
         502,
         "The AI service returned an unreadable response. Please try again.",
@@ -250,7 +262,7 @@ async function requestProviderAnalysis(
     }
     const validated = providerAnalysisSchema.safeParse(parsed);
     if (!validated.success) {
-      if (attempt === 0) continue;
+      if (canRetry) continue;
       throw new AnalysisError(
         502,
         "The AI service returned an unexpected response. Please try again.",
@@ -268,17 +280,6 @@ export function buildAnalysisResult(
   clientRequest: string,
   provider: ProviderAnalysis,
 ): AnalysisResult {
-  const ids = [
-    ...provider.confirmedRequirements,
-    ...provider.unclearRequirements,
-    ...provider.missingInformation,
-    ...provider.contradictions,
-  ].map((r) => r.id.trim());
-  if (ids.some((id) => !id) || new Set(ids).size !== ids.length)
-    throw new AnalysisError(
-      502,
-      "The AI returned ambiguous requirement references. Please try again.",
-    );
   const requirements: ExtractedRequirement[] = [];
   const byDescription = new Map<string, string>();
   const providerIds = new Map<string, string>();

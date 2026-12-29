@@ -339,6 +339,28 @@ test("recovers a truncated analysis with a larger response budget", async ({ req
   const response = await analyze(request, { request: "MOCK_SHORT_BUDGET: Build a studio website." });
   expect(response.status()).toBe(200);
   expect((await response.json()).requirements).toHaveLength(1);
+  const debug = await request.get("http://127.0.0.1:3199/debug/last");
+  expect((await debug.json()).max_completion_tokens).toBeGreaterThan(8192);
+});
+
+test("falls back to json_object with a higher budget and tolerates harmless omissions", async ({ request }) => {
+  const input = "MOCK_FALLBACK_OMISSIONS: Build a simple website.";
+  const response = await analyze(request, { request: input });
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(body.request.title).toBe("Fallback project");
+  expect(body.requirements).toHaveLength(1);
+  expect(body.requirements[0]).toMatchObject({
+    classification: "confirmed",
+    description: "Build a simple website.",
+    category: "other",
+    evidence: { quote: "Build a simple website." },
+  });
+  expect(body.questions).toEqual([]);
+  const debug = await request.get("http://127.0.0.1:3199/debug/last");
+  const last = await debug.json();
+  expect(last.response_format.type).toBe("json_object");
+  expect(last.max_completion_tokens).toBe(16384);
 });
 
 test("maps provider rate limits and server errors without leaking details", async ({

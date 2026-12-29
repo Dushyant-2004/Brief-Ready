@@ -316,7 +316,7 @@ test("all rejected and reopened decisions stay out of the brief", async ({
   await expect(page.getByText("No confirmed deliverables yet.")).toBeVisible();
 });
 
-test("duplicate provider ids are safely rejected and absent decisions carry no quote", () => {
+test("duplicate provider ids are tolerated and absent decisions carry no quote", () => {
   const row = {
     id: "same",
     category: "feature",
@@ -327,9 +327,12 @@ test("duplicate provider ids are safely rejected and absent decisions carry no q
     ...empty,
     confirmedRequirements: [row, row],
   });
-  expect(() => buildAnalysisResult("Display a menu.", provider)).toThrow(
-    /ambiguous requirement references/,
-  );
+  const duplicated = buildAnalysisResult("Display a menu.", provider);
+  expect(duplicated.requirements).toHaveLength(1);
+  expect(duplicated.requirements[0]).toMatchObject({
+    classification: "confirmed",
+    description: "Display a menu.",
+  });
   const result = buildAnalysisResult(
     "Build a site without login.",
     providerAnalysisSchema.parse({

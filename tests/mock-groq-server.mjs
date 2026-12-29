@@ -517,6 +517,37 @@ const server = http.createServer((req, res) => {
       });
       return;
     }
+    if (clientText.includes("MOCK_FALLBACK_OMISSIONS")) {
+      if (body.response_format?.type === "json_schema") {
+        sendJson(res, 400, {
+          error: {
+            message: "Generated JSON does not match the expected schema.",
+            type: "invalid_request_error",
+            code: "json_validate_failed",
+          },
+        });
+        return;
+      }
+      sendJson(
+        res,
+        200,
+        completion(
+          JSON.stringify({
+            projectTitle: "Fallback project",
+            confirmedRequirements: [
+              {
+                id: "c1",
+                category: "not-a-category",
+                description: "Build a simple website.",
+                sourceQuote: "Build a simple website.",
+                sourceOccurrence: 0,
+              },
+            ],
+          }),
+        ),
+      );
+      return;
+    }
     if (
       clientText.includes("MOCK_SCHEMA_FAIL_ONCE") &&
       body.response_format?.type === "json_schema"
@@ -557,7 +588,7 @@ const server = http.createServer((req, res) => {
       sendJson(res, 200, completion("{not valid json"));
       return;
     }
-    if (clientText.includes("MOCK_TRUNCATED") || (clientText.includes("MOCK_SHORT_BUDGET") && body.max_completion_tokens <= 4096)) {
+    if (clientText.includes("MOCK_TRUNCATED") || (clientText.includes("MOCK_SHORT_BUDGET") && body.max_completion_tokens <= 8192)) {
       sendJson(
         res,
         200,
